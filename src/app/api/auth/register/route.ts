@@ -1,0 +1,119 @@
+import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { RowDataPacket, ResultSetHeader } from "mysql2";
+import { getPool } from "@/lib/db";
+import {
+  SESSION_COOKIE,
+  CART_SESSION_COOKIE,
+  generateSalt,
+  hashOpenCartPassword,
+  signSession,
+} from "@/lib/auth";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const firstname = String(body.firstname || "").trim();
+    const lastname = String(body.lastname || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const telephone = String(body.telephone || "").trim();
+    const password = String(body.password || "");
+
+    if (!firstname || !email || password.length < 6) {
+      return NextResponse.json(
+        { error: "Please provide name, valid email, and password (6+ chars)." },
+        { status: 400 }
+      );
+    }
+
+    const pool = getPool();
+    const [[existing]] = await pool.query<RowDataPacket[]>(
+      `SELECT customer_id FROM oc_customer WHERE LOWER(email) = LOWER(?) LIMIT 1`,
+      [email]
+    );
+    if (existing) {
+      return NextResponse.json(
+        { error: "An account with this email already exists." },
+        { status: 409 }
+      );
+    }
+
+    const salt = generateSalt(9);
+    const hashed = hashOpenCartPassword(password, salt);
+
+    const [custRes] = await pool.query<ResultSetHeader>(
+      `INSERT INTO oc_customer (
+        customer_group_id, store_id, language_id, firstname, lastname, email, telephone, fax,
+        password, salt, cart, wishlist, newsletter, address_id, custom_field, ip, status, safe,
+        token, code, date_added, otp
+      ) VALUES (
+        1, 0, 1, ?, ?, ?, ?, '',
+        ?, ?, '', '', 1, 0, '[]', '127.0.0.1', 1, 1,
+        '', '', NOW(), ''
+      )`,
+      [
+        firstname.slice(0, 32),
+        (lastname || ".").slice(0, 32),
+        email.slice(0, 96),
+        telephone.slice(0, 32),
+        hashed,
+        salt,
+      ]
+    );
+
+    const customerId = custRes.insertId;
+
+    // Optional address insert if provided
+    if (body.address1 && body.city) {
+      const [addrRes] = await pool.query<ResultSetHeader>(
+        `INSERT INTO oc_address (
+          customer_id, firstname, lastname, company, address_1, address_2, city, postcode, country_id, zone_id, custom_field
+        ) VALUES (?, ?, ?, '', ?, '', ?, ?, 99, ?, '[]')`,
+        [
+          customerId,
+          firstname.slice(0, 32),
+          (lastname || ".").slice(0, 32),
+          String(body.address1).slice(0, 128),
+          String(body.city).slice(0, 128),
+          String(body.postcode || "").slice(0, 10),
+          Number(body.zoneId || 0),
+        ]
+      );
+      await pool.query(`UPDATE oc_customer SET address_id = ? WHERE customer_id = ?`, [
+        addrRes.insertId,
+        customerId,
+      ]);
+    }
+
+    const sessionUser = {
+      customerId,
+      email,
+      firstname,
+      lastname: lastname || ".",
+      telephone,
+    };
+
+    const cartSid = cookies().get(CART_SESSION_COOKIE)?.value;
+    if (cartSid) {
+      await pool.query(
+        `UPDATE oc_cart SET customer_id = ? WHERE customer_id = 0 AND session_id = ?`,
+        [customerId, cartSid]
+      );
+    }
+
+    const res = NextResponse.json({ user: sessionUser });
+    res.cookies.set(SESSION_COOKIE, signSession(sessionUser), {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 14,
+    });
+    return res;
+  } catch (err) {
+    console.error("Register error:", err);
+    return NextResponse.json(
+      { error: "Registration failed. Please check your details." },
+      { status: 500 }
+    );
+  }
+}

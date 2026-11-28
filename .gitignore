@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+build/
+
+# Environment & secret files (never commit!)
+.env
+.env.*
+!.env.example
+
+# Debug & TypeScript build cache
+*.log
+*.tsbuildinfo
+
+# Nested empty repo clone folder
+fashionalley/
+
+# OS files
+.DS_Store
+Thumbs.db

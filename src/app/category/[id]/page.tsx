@@ -1,0 +1,170 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ChevronRight } from "lucide-react";
+import { getCategoryPageData } from "@/lib/catalog";
+import { DbProductCard } from "@/components/DbProductCard";
+import { CategoryControls } from "@/components/CategoryControls";
+
+export const dynamic = "force-dynamic";
+
+export default async function CategoryPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams: { sort?: string; page?: string };
+}) {
+  const categoryId = Number(params.id);
+  if (!Number.isFinite(categoryId) || categoryId <= 0) {
+    notFound();
+  }
+
+  const sort = searchParams.sort || "latest";
+  const page = Math.max(1, Number(searchParams.page || 1));
+
+  const data = await getCategoryPageData(categoryId, {
+    sort,
+    page,
+    limit: 24,
+  });
+
+  if (!data) {
+    notFound();
+  }
+
+  const { category, parentCategory, subcategories, products, pagination } = data;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-8 lg:py-12">
+      {/* Breadcrumbs */}
+      <nav className="flex items-center gap-2 text-xs text-cocoa/65 mb-6 flex-wrap">
+        <Link href="/" className="hover:text-espresso">
+          Home
+        </Link>
+        {parentCategory && (
+          <>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <Link
+              href={`/category/${parentCategory.categoryId}`}
+              className="hover:text-espresso"
+            >
+              {parentCategory.name}
+            </Link>
+          </>
+        )}
+        <ChevronRight className="w-3.5 h-3.5" />
+        <span className="text-espresso font-semibold">{category.name}</span>
+      </nav>
+
+      {/* Category Header */}
+      <div className="rounded-3xl bg-gradient-to-r from-blush-soft via-[#F7E7E3] to-ivory border border-blush/60 p-6 sm:p-8 mb-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-espresso/65">
+            FASHION ALLEY COLLECTION
+          </span>
+          <h1 className="mt-1 font-serif text-3xl sm:text-4xl text-espresso">
+            {category.name}
+          </h1>
+          <p className="mt-2 text-sm text-cocoa/75">
+            {pagination.totalProducts} curated products available
+          </p>
+        </div>
+
+        <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-white shadow-card bg-blush-soft shrink-0">
+          <img
+            src={category.image}
+            alt={category.name}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      </div>
+
+      {/* SubCategory Grid (shown when opened category has subcategories) */}
+      {subcategories.length > 0 && (
+        <section className="mb-10">
+          <h2 className="font-serif italic text-2xl text-espresso mb-4">
+            SubCategories in {category.name}
+          </h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {subcategories.map((sub) => (
+              <Link
+                key={sub.categoryId}
+                href={`/category/${sub.categoryId}`}
+                className="group rounded-2xl bg-white/85 p-2.5 border border-blush/45 shadow-xs hover:shadow-soft transition-all text-center"
+              >
+                <div className="aspect-square rounded-xl overflow-hidden bg-blush-soft mb-2">
+                  <img
+                    src={sub.image}
+                    alt={sub.name}
+                    loading="lazy"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                </div>
+                <span className="block text-xs font-semibold text-espresso line-clamp-1 group-hover:underline">
+                  {sub.name}
+                </span>
+                <span className="text-[10.5px] text-cocoa/60">
+                  {sub.productCount} items
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Sort & Count Bar */}
+      <CategoryControls
+        categoryId={categoryId}
+        sort={sort}
+        totalProducts={pagination.totalProducts}
+      />
+
+      {/* Product Grid */}
+      {products.length === 0 ? (
+        <div className="py-16 text-center rounded-3xl bg-white/75 border border-blush/50">
+          <p className="font-serif text-2xl text-espresso mb-2">
+            No products in this category yet
+          </p>
+          <Link
+            href="/search"
+            className="inline-block mt-3 px-6 py-2.5 rounded-full bg-espresso text-ivory text-xs font-semibold"
+          >
+            Browse All Products
+          </Link>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+          {products.map((product, idx) => (
+            <DbProductCard key={product.productId} product={product} index={idx} />
+          ))}
+        </div>
+      )}
+
+      {/* Pagination */}
+      {pagination.totalPages > 1 && (
+        <div className="mt-10 flex items-center justify-center gap-3">
+          {page > 1 && (
+            <Link
+              href={`/category/${categoryId}?sort=${sort}&page=${page - 1}`}
+              className="px-5 py-2.5 rounded-full bg-white border border-blush text-xs font-semibold text-espresso hover:bg-blush-soft"
+            >
+              Previous
+            </Link>
+          )}
+          <span className="text-xs text-cocoa/75 px-3">
+            Page <strong className="text-espresso">{page}</strong> of{" "}
+            <strong className="text-espresso">{pagination.totalPages}</strong>
+          </span>
+          {page < pagination.totalPages && (
+            <Link
+              href={`/category/${categoryId}?sort=${sort}&page=${page + 1}`}
+              className="px-5 py-2.5 rounded-full bg-espresso text-ivory text-xs font-semibold hover:bg-cocoa"
+            >
+              Next
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,353 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { useRouter, usePathname } from "next/navigation";
+import type { DbProduct, ShippingConfig } from "@/lib/catalog";
+
+export interface CartItem {
+  product: DbProduct;
+  quantity: number;
+}
+
+export interface AppliedCoupon {
+  code: string;
+  discountAmount: number;
+  freeShipping: boolean;
+  message: string;
+}
+
+export interface AuthUser {
+  customerId: number;
+  email: string;
+  firstname: string;
+  lastname: string;
+  telephone: string;
+}
+
+interface StoreContextValue {
+  cart: CartItem[];
+  wishlist: number[];
+  lastViewed: DbProduct[];
+  user: AuthUser | null;
+  shippingConfig: ShippingConfig;
+  appliedCoupon: AppliedCoupon | null;
+  isCartOpen: boolean;
+  isSearchOpen: boolean;
+  toastMessage: string | null;
+  setIsCartOpen: (open: boolean) => void;
+  setIsSearchOpen: (open: boolean) => void;
+  addToCart: (product: DbProduct, qty?: number, openDrawer?: boolean) => void;
+  removeFromCart: (productId: number) => void;
+  updateQuantity: (productId: number, qty: number) => void;
+  clearCart: () => void;
+  toggleWishlist: (productId: number) => void;
+  isWishlisted: (productId: number) => boolean;
+  recordViewed: (product: DbProduct) => void;
+  applyCoupon: (code: string) => Promise<{ valid: boolean; message: string }>;
+  removeCoupon: () => void;
+  refreshUser: () => Promise<void>;
+  logout: () => Promise<void>;
+  cartCount: number;
+  cartSubtotal: number;
+  shippingCost: number;
+  discountAmount: number;
+  cartTotal: number;
+  showToast: (msg: string) => void;
+}
+
+const StoreContext = createContext<StoreContextValue | undefined>(undefined);
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [wishlist, setWishlist] = useState<number[]>([]);
+  const [lastViewed, setLastViewed] = useState<DbProduct[]>([]);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [shippingConfig, setShippingConfig] = useState<ShippingConfig>({
+    flatCost: 300,
+    flatEnabled: true,
+    freeTotal: 10000,
+    freeEnabled: true,
+  });
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const loadDbCart = useCallback(async () => {
+    try {
+      const res = await fetch("/api/cart", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.items)) {
+          setCart(
+            data.items.map((it: { product: DbProduct; quantity: number }) => ({
+              product: it.product,
+              quantity: it.quantity,
+            }))
+          );
+        }
+      }
+    } catch {
+      // ignore network glitches
+    }
+  }, []);
+
+  const loadDbWishlist = useCallback(async (loggedIn: boolean) => {
+    if (!loggedIn) {
+      setWishlist([]);
+      return;
+    }
+    try {
+      const res = await fetch("/api/wishlist", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.productIds)) {
+          setWishlist(data.productIds);
+        }
+      }
+    } catch {}
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const u = data.user || null;
+        setUser(u);
+        await Promise.all([loadDbCart(), loadDbWishlist(Boolean(u))]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [loadDbCart, loadDbWishlist]);
+
+  useEffect(() => {
+    try {
+      const savedViewed = localStorage.getItem("fashionalley_last_viewed");
+      if (savedViewed) setLastViewed(JSON.parse(savedViewed));
+    } catch {}
+
+    refreshUser();
+
+    fetch("/api/cart/shipping")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.shipping) setShippingConfig(d.shipping);
+      })
+      .catch(() => {});
+  }, [refreshUser]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("fashionalley_last_viewed", JSON.stringify(lastViewed));
+    } catch {}
+  }, [lastViewed]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  }, []);
+
+  const addToCart = (product: DbProduct, qty = 1, openDrawer = true) => {
+    // Optimistic update + immediate MySQL oc_cart sync
+    setCart((prev) => {
+      const existing = prev.find((c) => c.product.productId === product.productId);
+      if (existing) {
+        return prev.map((c) =>
+          c.product.productId === product.productId
+            ? { ...c, quantity: c.quantity + qty }
+            : c
+        );
+      }
+      return [...prev, { product, quantity: qty }];
+    });
+    showToast(`Added "${product.name}" to your bag`);
+    if (openDrawer) setIsCartOpen(true);
+
+    fetch("/api/cart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId: product.productId, quantity: qty }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data.items)) setCart(data.items);
+      })
+      .catch(() => {});
+  };
+
+  const removeFromCart = (productId: number) => {
+    setCart((prev) => prev.filter((c) => c.product.productId !== productId));
+    fetch(`/api/cart?productId=${productId}`, { method: "DELETE" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data.items)) setCart(data.items);
+      })
+      .catch(() => {});
+  };
+
+  const updateQuantity = (productId: number, qty: number) => {
+    if (qty <= 0) {
+      removeFromCart(productId);
+      return;
+    }
+    setCart((prev) =>
+      prev.map((c) =>
+        c.product.productId === productId ? { ...c, quantity: qty } : c
+      )
+    );
+    fetch("/api/cart", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId, quantity: qty }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data.items)) setCart(data.items);
+      })
+      .catch(() => {});
+  };
+
+  const clearCart = () => {
+    setCart([]);
+    setAppliedCoupon(null);
+    fetch("/api/cart", { method: "DELETE" }).catch(() => {});
+  };
+
+  const toggleWishlist = (productId: number) => {
+    if (!user) {
+      showToast("Please sign in to like and save products");
+      const target = pathname && pathname !== "/login" ? pathname : "/";
+      router.push(`/login?redirect=${encodeURIComponent(target)}`);
+      return;
+    }
+
+    fetch("/api/wishlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId }),
+    })
+      .then(async (r) => {
+        if (r.status === 401) {
+          showToast("Please sign in to like and save products");
+          router.push(`/login?redirect=${encodeURIComponent(pathname || "/")}`);
+          return;
+        }
+        const data = await r.json();
+        if (Array.isArray(data.productIds)) {
+          setWishlist(data.productIds);
+          showToast(data.saved ? "Saved to wishlist" : "Removed from wishlist");
+        }
+      })
+      .catch(() => {});
+  };
+
+  const isWishlisted = (productId: number) => wishlist.includes(productId);
+
+  const recordViewed = useCallback((product: DbProduct) => {
+    setLastViewed((prev) => {
+      const filtered = prev.filter((p) => p.productId !== product.productId);
+      return [product, ...filtered].slice(0, 10);
+    });
+  }, []);
+
+  const cartCount = cart.reduce((acc, i) => acc + i.quantity, 0);
+  const cartSubtotal = cart.reduce(
+    (acc, i) => acc + i.product.effectivePrice * i.quantity,
+    0
+  );
+
+  const applyCoupon = async (code: string) => {
+    const res = await fetch("/api/cart/coupon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, subtotal: cartSubtotal }),
+    });
+    const data = await res.json();
+    if (res.ok && data.valid) {
+      setAppliedCoupon({
+        code: data.code,
+        discountAmount: data.discountAmount || 0,
+        freeShipping: Boolean(data.freeShipping),
+        message: data.message,
+      });
+      showToast(data.message);
+      return { valid: true, message: data.message };
+    }
+    showToast(data.message || "Invalid coupon");
+    return { valid: false, message: data.message || "Invalid coupon" };
+  };
+
+  const removeCoupon = () => setAppliedCoupon(null);
+
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    await Promise.all([loadDbCart(), loadDbWishlist(false)]);
+    router.refresh();
+    showToast("Logged out");
+  };
+
+  const discountAmount = appliedCoupon
+    ? Math.min(cartSubtotal, appliedCoupon.discountAmount)
+    : 0;
+  const shippingCost =
+    cart.length === 0
+      ? 0
+      : (shippingConfig.freeEnabled && cartSubtotal >= shippingConfig.freeTotal) ||
+          appliedCoupon?.freeShipping
+        ? 0
+        : shippingConfig.flatEnabled
+          ? shippingConfig.flatCost
+          : 0;
+
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount + shippingCost);
+
+  return (
+    <StoreContext.Provider
+      value={{
+        cart,
+        wishlist,
+        lastViewed,
+        user,
+        shippingConfig,
+        appliedCoupon,
+        isCartOpen,
+        isSearchOpen,
+        toastMessage,
+        setIsCartOpen,
+        setIsSearchOpen,
+        addToCart,
+        removeFromCart,
+        updateQuantity,
+        clearCart,
+        toggleWishlist,
+        isWishlisted,
+        recordViewed,
+        applyCoupon,
+        removeCoupon,
+        refreshUser,
+        logout,
+        cartCount,
+        cartSubtotal,
+        shippingCost,
+        discountAmount,
+        cartTotal,
+        showToast,
+      }}
+    >
+      {children}
+    </StoreContext.Provider>
+  );
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error("useStore must be used inside StoreProvider");
+  return ctx;
+}

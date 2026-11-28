@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-ivory: #fff9f5;
+  --blush-primary: #eac7c3;
+  --blush-soft: #f5e3df;
+  --champagne: #d9b68c;
+  --espresso: #482b25;
+  --cocoa: #392722;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #fff9f5;
+  color: #392722;
+}
+
+body {
+  background-color: #fff9f5;
+  color: #392722;
+  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.font-sans {
+  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+}
+
+/* Custom slim horizontal scrollbar for carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle sparkle shimmer keyframe */
+@keyframes shimmerGlow {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.95) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(10deg);
+  }
+}
+
+.sparkle-pulse {
+  animation: shimmerGlow 3.4s ease-in-out infinite;
+}
