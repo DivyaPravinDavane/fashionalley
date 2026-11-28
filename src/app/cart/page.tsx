@@ -99,11 +99,11 @@ export default function CartPage() {
             {cart.map(({ product, quantity }) => (
               <div
                 key={product.productId}
-                className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-2xl bg-white/90 border border-blush/50 shadow-card"
+                className="flex flex-row items-start sm:items-center gap-3.5 sm:gap-4 p-3.5 sm:p-4 rounded-2xl bg-white/90 border border-blush/50 shadow-card"
               >
                 <Link
                   href={`/product/${product.productId}`}
-                  className="w-24 h-24 rounded-xl overflow-hidden bg-blush-soft shrink-0"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-blush-soft shrink-0"
                 >
                   <img
                     src={product.image}
@@ -112,64 +112,68 @@ export default function CartPage() {
                   />
                 </Link>
 
-                <div className="flex-1 min-w-0">
-                  <Link
-                    href={`/product/${product.productId}`}
-                    className="font-serif text-lg text-espresso hover:underline"
-                  >
-                    {product.name}
-                  </Link>
-                  {product.model && (
-                    <p className="text-xs text-cocoa/60 mt-0.5">SKU: {product.model}</p>
-                  )}
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-sm font-bold text-espresso">
-                      ₹{product.effectivePrice.toLocaleString("en-IN")}
-                    </span>
-                    {product.specialPrice !== null &&
-                      product.specialPrice < product.price && (
-                        <span className="text-xs text-cocoa/45 line-through">
-                          ₹{product.price.toLocaleString("en-IN")}
-                        </span>
-                      )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-4">
-                  <div className="inline-flex items-center rounded-full border border-blush bg-ivory px-2 py-1">
-                    <button
-                      type="button"
-                      onClick={() => updateQuantity(product.productId, quantity - 1)}
-                      className="p-1 text-espresso"
+                <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+                  <div className="flex-1 min-w-0">
+                    <Link
+                      href={`/product/${product.productId}`}
+                      className="font-serif text-base sm:text-lg text-espresso hover:underline line-clamp-2"
                     >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="px-3 text-xs font-bold text-espresso">
-                      {quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => updateQuantity(product.productId, quantity + 1)}
-                      className="p-1 text-espresso"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="text-right min-w-[74px]">
-                    <div className="text-sm font-bold text-espresso">
-                      ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
+                      {product.name}
+                    </Link>
+                    {product.model && (
+                      <p className="text-[11px] sm:text-xs text-cocoa/60 mt-0.5 truncate">
+                        SKU: {product.model}
+                      </p>
+                    )}
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <span className="text-sm font-bold text-espresso">
+                        ₹{product.effectivePrice.toLocaleString("en-IN")}
+                      </span>
+                      {product.specialPrice !== null &&
+                        product.specialPrice < product.price && (
+                          <span className="text-xs text-cocoa/45 line-through">
+                            ₹{product.price.toLocaleString("en-IN")}
+                          </span>
+                        )}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => removeFromCart(product.productId)}
-                    className="p-2 text-cocoa/45 hover:text-espresso"
-                    aria-label="Remove item"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-4 pt-1 sm:pt-0 border-t border-blush/35 sm:border-0">
+                    <div className="inline-flex items-center rounded-full border border-blush bg-ivory px-1.5 sm:px-2 py-0.5 sm:py-1">
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(product.productId, quantity - 1)}
+                        className="p-1 text-espresso"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-2.5 sm:px-3 text-xs font-bold text-espresso">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(product.productId, quantity + 1)}
+                        className="p-1 text-espresso"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="text-right min-w-[60px] sm:min-w-[74px]">
+                      <div className="text-sm font-bold text-espresso">
+                        ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => removeFromCart(product.productId)}
+                      className="p-1.5 sm:p-2 text-cocoa/45 hover:text-espresso"
+                      aria-label="Remove item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

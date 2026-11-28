@@ -56,28 +56,9 @@ export default async function CategoryPage({
         <span className="text-espresso font-semibold">{category.name}</span>
       </nav>
 
-      {/* Category Header */}
-      <div className="rounded-3xl bg-gradient-to-r from-blush-soft via-[#F7E7E3] to-ivory border border-blush/60 p-6 sm:p-8 mb-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-espresso/65">
-            FASHION ALLEY COLLECTION
-          </span>
-          <h1 className="mt-1 font-serif text-3xl sm:text-4xl text-espresso">
-            {category.name}
-          </h1>
-          <p className="mt-2 text-sm text-cocoa/75">
-            {pagination.totalProducts} curated products available
-          </p>
-        </div>
-
-        <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-white shadow-card bg-blush-soft shrink-0">
-          <img
-            src={category.image}
-            alt={category.name}
-            className="w-full h-full object-cover"
-          />
-        </div>
-      </div>
+      <h1 className="font-serif text-2xl sm:text-3xl text-espresso mb-6">
+        {category.name}
+      </h1>
 
       {/* SubCategory Grid (shown when opened category has subcategories) */}
       {subcategories.length > 0 && (
