@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Check,
   Heart,
   Minus,
   Plus,
@@ -31,13 +32,14 @@ export function ProductViewClient({
   relatedProducts: DbProduct[];
 }) {
   const router = useRouter();
-  const { addToCart, toggleWishlist, isWishlisted, recordViewed } = useStore();
+  const { cart, addToCart, toggleWishlist, isWishlisted, recordViewed } = useStore();
   const [activeIndex, setActiveIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [popupOpen, setPopupOpen] = useState(false);
 
+  const inCart = cart.some((item) => item.product.productId === product.productId);
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
 
@@ -66,6 +68,12 @@ export function ProductViewClient({
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     setZoomOrigin({ x, y });
+  };
+
+  const handleAddToCart = () => {
+    if (!inCart) {
+      addToCart(product, quantity, false);
+    }
   };
 
   const handleBuyNow = () => {
@@ -276,11 +284,24 @@ export function ProductViewClient({
                 <motion.button
                   whileTap={{ scale: 0.98 }}
                   type="button"
-                  onClick={() => addToCart(product, quantity, true)}
-                  className="flex-1 py-3.5 px-6 rounded-full bg-blush-soft hover:bg-blush text-espresso text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors border border-blush"
+                  onClick={handleAddToCart}
+                  className={`flex-1 py-3.5 px-6 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors border ${
+                    inCart
+                      ? "bg-espresso text-ivory border-espresso"
+                      : "bg-blush-soft hover:bg-blush text-espresso border-blush"
+                  }`}
                 >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Add to Cart</span>
+                  {inCart ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>Added</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="w-4 h-4" />
+                      <span>Add to Cart</span>
+                    </>
+                  )}
                 </motion.button>
 
                 <motion.button

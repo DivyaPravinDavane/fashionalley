@@ -73,7 +73,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastMessage: string | null = null;
 
   const loadDbCart = useCallback(async () => {
     try {
@@ -107,7 +107,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setWishlist(data.productIds);
         }
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -128,7 +128,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       const savedViewed = localStorage.getItem("fashionalley_last_viewed");
       if (savedViewed) setLastViewed(JSON.parse(savedViewed));
-    } catch {}
+    } catch { }
 
     refreshUser();
 
@@ -137,23 +137,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((d) => {
         if (d.shipping) setShippingConfig(d.shipping);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [refreshUser]);
 
   useEffect(() => {
     try {
       localStorage.setItem("fashionalley_last_viewed", JSON.stringify(lastViewed));
-    } catch {}
+    } catch { }
   }, [lastViewed]);
 
   const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 2800);
+    void msg;
   }, []);
 
-  const addToCart = (product: DbProduct, qty = 1, openDrawer = true) => {
+  const addToCart = (product: DbProduct, qty = 1, openDrawer = false) => {
+    void openDrawer;
     // Optimistic update + immediate MySQL oc_cart sync
     setCart((prev) => {
       const existing = prev.find((c) => c.product.productId === product.productId);
@@ -166,8 +164,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       return [...prev, { product, quantity: qty }];
     });
-    showToast(`Added "${product.name}" to your bag`);
-    if (openDrawer) setIsCartOpen(true);
 
     fetch("/api/cart", {
       method: "POST",
@@ -178,7 +174,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (Array.isArray(data.items)) setCart(data.items);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const removeFromCart = (productId: number) => {
@@ -188,7 +184,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (Array.isArray(data.items)) setCart(data.items);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const updateQuantity = (productId: number, qty: number) => {
@@ -210,13 +206,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (Array.isArray(data.items)) setCart(data.items);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const clearCart = () => {
     setCart([]);
     setAppliedCoupon(null);
-    fetch("/api/cart", { method: "DELETE" }).catch(() => {});
+    fetch("/api/cart", { method: "DELETE" }).catch(() => { });
   };
 
   const toggleWishlist = (productId: number) => {
@@ -244,7 +240,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           showToast(data.saved ? "Saved to wishlist" : "Removed from wishlist");
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const isWishlisted = (productId: number) => wishlist.includes(productId);
@@ -300,7 +296,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     cart.length === 0
       ? 0
       : (shippingConfig.freeEnabled && cartSubtotal >= shippingConfig.freeTotal) ||
-          appliedCoupon?.freeShipping
+        appliedCoupon?.freeShipping
         ? 0
         : shippingConfig.flatEnabled
           ? shippingConfig.flatCost

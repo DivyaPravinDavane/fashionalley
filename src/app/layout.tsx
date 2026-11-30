@@ -5,7 +5,6 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { CartDrawer } from "@/components/CartDrawer";
 import { SearchOverlay } from "@/components/SearchOverlay";
-import { ToastBanner } from "@/components/ToastBanner";
 import { getCategoriesTree, getAllInformationPages } from "@/lib/catalog";
 
 export const metadata: Metadata = {
@@ -47,7 +46,6 @@ export default async function RootLayout({
           <Footer informationPages={informationPages} />
           <CartDrawer />
           <SearchOverlay />
-          <ToastBanner />
         </StoreProvider>
       </body>
     </html>

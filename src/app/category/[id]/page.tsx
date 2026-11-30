@@ -12,7 +12,7 @@ export default async function CategoryPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { sort?: string; page?: string };
+  searchParams: { sort?: string; page?: string; min?: string; max?: string };
 }) {
   const categoryId = Number(params.id);
   if (!Number.isFinite(categoryId) || categoryId <= 0) {
@@ -21,11 +21,17 @@ export default async function CategoryPage({
 
   const sort = searchParams.sort || "latest";
   const page = Math.max(1, Number(searchParams.page || 1));
+  const rawMin = Number(searchParams.min);
+  const rawMax = Number(searchParams.max);
+  const minPrice = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : undefined;
+  const maxPrice = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : undefined;
 
   const data = await getCategoryPageData(categoryId, {
     sort,
     page,
     limit: 24,
+    minPrice,
+    maxPrice,
   });
 
   if (!data) {
@@ -97,6 +103,8 @@ export default async function CategoryPage({
       <CategoryControls
         categoryId={categoryId}
         sort={sort}
+        minPrice={minPrice}
+        maxPrice={maxPrice}
         totalProducts={pagination.totalProducts}
       />
 
@@ -122,30 +130,38 @@ export default async function CategoryPage({
       )}
 
       {/* Pagination */}
-      {pagination.totalPages > 1 && (
-        <div className="mt-10 flex items-center justify-center gap-3">
-          {page > 1 && (
-            <Link
-              href={`/category/${categoryId}?sort=${sort}&page=${page - 1}`}
-              className="px-5 py-2.5 rounded-full bg-white border border-blush text-xs font-semibold text-espresso hover:bg-blush-soft"
-            >
-              Previous
-            </Link>
-          )}
-          <span className="text-xs text-cocoa/75 px-3">
-            Page <strong className="text-espresso">{page}</strong> of{" "}
-            <strong className="text-espresso">{pagination.totalPages}</strong>
-          </span>
-          {page < pagination.totalPages && (
-            <Link
-              href={`/category/${categoryId}?sort=${sort}&page=${page + 1}`}
-              className="px-5 py-2.5 rounded-full bg-espresso text-ivory text-xs font-semibold hover:bg-cocoa"
-            >
-              Next
-            </Link>
-          )}
-        </div>
-      )}
+      {pagination.totalPages > 1 && (() => {
+        const buildPageHref = (targetPage: number) => {
+          const p = new URLSearchParams({ sort, page: String(targetPage) });
+          if (minPrice) p.set("min", String(minPrice));
+          if (maxPrice) p.set("max", String(maxPrice));
+          return `/category/${categoryId}?${p.toString()}`;
+        };
+        return (
+          <div className="mt-10 flex items-center justify-center gap-3">
+            {page > 1 && (
+              <Link
+                href={buildPageHref(page - 1)}
+                className="px-5 py-2.5 rounded-full bg-white border border-blush text-xs font-semibold text-espresso hover:bg-blush-soft"
+              >
+                Previous
+              </Link>
+            )}
+            <span className="text-xs text-cocoa/75 px-3">
+              Page <strong className="text-espresso">{page}</strong> of{" "}
+              <strong className="text-espresso">{pagination.totalPages}</strong>
+            </span>
+            {page < pagination.totalPages && (
+              <Link
+                href={buildPageHref(page + 1)}
+                className="px-5 py-2.5 rounded-full bg-espresso text-ivory text-xs font-semibold hover:bg-cocoa"
+              >
+                Next
+              </Link>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Heart, ShoppingCart, Check } from "lucide-react";
@@ -18,16 +18,16 @@ export function DbProductCard({
   product: DbProduct;
   index?: number;
 }) {
-  const { addToCart, toggleWishlist, isWishlisted } = useStore();
-  const [justAdded, setJustAdded] = useState(false);
+  const { cart, addToCart, toggleWishlist, isWishlisted } = useStore();
+  const inCart = cart.some((item) => item.product.productId === product.productId);
   const wishlisted = isWishlisted(product.productId);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    addToCart(product, 1, true);
-    setJustAdded(true);
-    setTimeout(() => setJustAdded(false), 1400);
+    if (!inCart) {
+      addToCart(product, 1, false);
+    }
   };
 
   return (
@@ -103,12 +103,12 @@ export function DbProductCard({
           type="button"
           onClick={handleAddToCart}
           className={`w-full py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-[11.5px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-200 ${
-            justAdded
+            inCart
               ? "bg-espresso text-ivory"
               : "bg-blush-soft hover:bg-blush text-espresso"
           }`}
         >
-          {justAdded ? (
+          {inCart ? (
             <>
               <Check className="w-3.5 h-3.5" />
               <span>Added</span>
