@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, ArrowRight, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, ArrowRight } from "lucide-react";
 import type { DbProduct } from "@/lib/catalog";
 
 interface HeroSlide {
@@ -104,8 +104,7 @@ export function HomeHeroClient({
               exit={{ opacity: 0, y: -14 }}
               transition={{ duration: 0.45, ease: "easeOut" }}
             >
-              <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/75 backdrop-blur-xs border border-blush/60 text-[10.5px] font-semibold uppercase tracking-[0.2em] text-espresso shadow-xs">
-                <Sparkles className="w-3 h-3 text-champagne sparkle-pulse" />
+              <span className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-white/75 backdrop-blur-xs border border-blush/60 text-[10.5px] font-semibold uppercase tracking-[0.2em] text-espresso shadow-xs">
                 <span>{current.tag}</span>
               </span>
 
