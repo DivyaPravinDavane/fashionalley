@@ -32,14 +32,16 @@ export function ProductViewClient({
   relatedProducts: DbProduct[];
 }) {
   const router = useRouter();
-  const { cart, addToCart, toggleWishlist, isWishlisted, recordViewed } = useStore();
+  const { cart, addToCart, updateQuantity, toggleWishlist, isWishlisted, recordViewed } = useStore();
   const [activeIndex, setActiveIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [popupOpen, setPopupOpen] = useState(false);
 
-  const inCart = cart.some((item) => item.product.productId === product.productId);
+  const cartItem = cart.find((item) => item.product.productId === product.productId);
+  const inCart = Boolean(cartItem);
+  const displayQty = cartItem ? cartItem.quantity : quantity;
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
 
@@ -76,8 +78,28 @@ export function ProductViewClient({
     }
   };
 
+  const handleDecreaseQty = () => {
+    if (cartItem) {
+      const next = cartItem.quantity - 1;
+      updateQuantity(product.productId, next);
+      if (next <= 0) setQuantity(1);
+    } else {
+      setQuantity((q) => Math.max(1, q - 1));
+    }
+  };
+
+  const handleIncreaseQty = () => {
+    if (cartItem) {
+      updateQuantity(product.productId, cartItem.quantity + 1);
+    } else {
+      setQuantity((q) => q + 1);
+    }
+  };
+
   const handleBuyNow = () => {
-    addToCart(product, quantity, false);
+    if (!cartItem) {
+      addToCart(product, quantity, false);
+    }
     router.push("/checkout");
   };
 
@@ -262,18 +284,18 @@ export function ProductViewClient({
                 <div className="inline-flex items-center rounded-full border border-blush bg-white px-2 py-1.5 shadow-xs">
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    onClick={handleDecreaseQty}
                     className="p-2 text-espresso hover:bg-blush-soft rounded-full"
                     aria-label="Decrease quantity"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-10 text-center text-sm font-bold text-espresso">
-                    {quantity}
+                  <span className="w-10 text-center text-sm font-bold text-espresso tabular-nums">
+                    {displayQty}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => q + 1)}
+                    onClick={handleIncreaseQty}
                     className="p-2 text-espresso hover:bg-blush-soft rounded-full"
                     aria-label="Increase quantity"
                   >
@@ -325,7 +347,7 @@ export function ProductViewClient({
                 onClick={handleBuyNow}
                 className="w-full py-4 px-8 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] transition-all shadow-soft"
               >
-                Buy Now · ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
+                Buy Now · ₹{(product.effectivePrice * displayQty).toLocaleString("en-IN")}
               </motion.button>
             </div>
 
