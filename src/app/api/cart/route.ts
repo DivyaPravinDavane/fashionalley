@@ -40,7 +40,7 @@ async function fetchDbCart(customerId: number, sid: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `
     SELECT c.cart_id, c.product_id, c.quantity,
-           p.model, p.image, p.price, p.quantity as stock_qty, pd.name, pd.description,
+           p.model, p.image, p.price, p.quantity as stock_qty, p.subtract, pd.name, pd.description,
            (
              SELECT ps.price FROM oc_product_special ps
              WHERE ps.product_id = p.product_id
@@ -57,7 +57,23 @@ async function fetchDbCart(customerId: number, sid: string) {
     [param]
   );
 
-  return rows.map((r) => {
+  const items = [];
+  for (const r of rows) {
+    const cartId = Number(r.cart_id);
+    const rawQty = Math.max(1, Number(r.quantity || 1));
+    const stockQty = Math.max(0, Number(r.stock_qty || 0));
+    const subtract = Number(r.subtract ?? 1) === 1;
+    let effectiveQty = rawQty;
+
+    // Auto-sync cart quantity down to live DB stock if DB inventory shrunk
+    if (subtract && stockQty > 0 && rawQty > stockQty) {
+      effectiveQty = stockQty;
+      await pool.query(`UPDATE oc_cart SET quantity = ? WHERE cart_id = ?`, [
+        stockQty,
+        cartId,
+      ]);
+    }
+
     const base = Math.round(Number(r.price || 0));
     const spec = r.special_price !== null ? Math.round(Number(r.special_price)) : null;
     const effectivePrice = spec !== null && spec > 0 && spec < base ? spec : base;
@@ -66,9 +82,9 @@ async function fetchDbCart(customerId: number, sid: string) {
         ? Math.round(((base - spec) / base) * 100)
         : 0;
     const img = resolveImageUrl(r.image);
-    return {
-      cartId: Number(r.cart_id),
-      quantity: Number(r.quantity || 1),
+    items.push({
+      cartId,
+      quantity: effectiveQty,
       product: {
         productId: Number(r.product_id),
         name: decodeHtmlEntities(String(r.name || "")),
@@ -77,13 +93,15 @@ async function fetchDbCart(customerId: number, sid: string) {
         specialPrice: spec,
         effectivePrice,
         discountPercent,
-        quantity: Number(r.stock_qty || 0),
+        quantity: stockQty,
         image: img,
         images: [img],
         description: decodeHtmlEntities(String(r.description || "")),
       },
-    };
-  });
+    });
+  }
+
+  return items;
 }
 
 function attachSidCookie(res: NextResponse, sid: string, isNew: boolean) {
@@ -141,7 +159,12 @@ export async function POST(req: Request) {
       const items = await fetchDbCart(cid, sid);
       return attachSidCookie(
         NextResponse.json(
-          { error: "This item is currently out of stock.", maxStock: 0, items },
+          {
+            error: "This item is currently out of stock.",
+            productId,
+            maxStock: 0,
+            items,
+          },
           { status: 409 }
         ),
         sid,
@@ -173,7 +196,15 @@ export async function POST(req: Request) {
 
     const items = await fetchDbCart(cid, sid);
     return attachSidCookie(
-      NextResponse.json({ items, clamped, maxStock: stock.maxStock }),
+      NextResponse.json({
+        items,
+        productId,
+        clamped,
+        maxStock: stock.maxStock,
+        notice: clamped
+          ? `Only ${stock.maxStock} in stock — updated to ${finalQty}.`
+          : undefined,
+      }),
       sid,
       isNew
     );
@@ -207,7 +238,12 @@ export async function PATCH(req: Request) {
       const items = await fetchDbCart(cid, sid);
       return attachSidCookie(
         NextResponse.json(
-          { error: "This item is currently out of stock.", maxStock: 0, items },
+          {
+            error: "This item is currently out of stock.",
+            productId,
+            maxStock: 0,
+            items,
+          },
           { status: 409 }
         ),
         sid,
@@ -224,7 +260,15 @@ export async function PATCH(req: Request) {
 
     const items = await fetchDbCart(cid, sid);
     return attachSidCookie(
-      NextResponse.json({ items, clamped, maxStock: stock.maxStock }),
+      NextResponse.json({
+        items,
+        productId,
+        clamped,
+        maxStock: stock.maxStock,
+        notice: clamped
+          ? `Only ${stock.maxStock} in stock — updated to ${finalQty}.`
+          : undefined,
+      }),
       sid,
       isNew
     );

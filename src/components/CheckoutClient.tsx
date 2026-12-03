@@ -266,6 +266,7 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
       rzp.open();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Checkout failed.");
+      void refreshCart();
       setSubmitting(false);
     }
   };

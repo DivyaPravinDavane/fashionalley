@@ -18,6 +18,8 @@ export function CartDrawer() {
     cartTotal,
     shippingConfig,
     cartCount,
+    stockByProductId,
+    stockNotices,
   } = useStore();
 
   const freeThreshold = shippingConfig.freeTotal || 10000;
@@ -98,7 +100,10 @@ export function CartDrawer() {
                   </Link>
                 </div>
               ) : (
-                cart.map(({ product, quantity }) => (
+                cart.map(({ product, quantity }) => {
+                  const liveStock = stockByProductId[product.productId] ?? Math.max(0, product.quantity);
+                  const notice = stockNotices[product.productId];
+                  return (
                   <div
                     key={product.productId}
                     className="flex gap-3.5 p-3 rounded-2xl bg-white/85 border border-blush/40 shadow-xs"
@@ -141,18 +146,28 @@ export function CartDrawer() {
                           ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
                         </span>
                       </div>
-                      {product.quantity <= 0 ? (
-                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700">
-                          Out of stock — remove to checkout
+                      <p
+                        className={`mt-1 text-[10.5px] font-medium ${
+                          liveStock <= 0
+                            ? "text-rose-700 font-semibold"
+                            : liveStock <= 5 || quantity > liveStock
+                              ? "text-amber-700"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {liveStock <= 0
+                          ? "Out of stock — remove to checkout"
+                          : `In stock: ${liveStock}`}
+                      </p>
+                      {notice && (
+                        <p className="mt-0.5 text-[10px] font-semibold text-rose-700">
+                          {notice}
                         </p>
-                      ) : product.quantity <= 5 || quantity > product.quantity ? (
-                        <p className="mt-1 text-[10.5px] font-medium text-amber-700">
-                          Only {product.quantity} available in stock
-                        </p>
-                      ) : null}
+                      )}
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 

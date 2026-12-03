@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Heart, ShoppingCart, Check, Minus, Plus } from "lucide-react";
@@ -18,14 +18,34 @@ export function DbProductCard({
   product: DbProduct;
   index?: number;
 }) {
-  const { cart, addToCart, updateQuantity, toggleWishlist, isWishlisted } = useStore();
+  const {
+    cart,
+    addToCart,
+    updateQuantity,
+    toggleWishlist,
+    isWishlisted,
+    stockByProductId,
+    stockNotices,
+    setProductStockNotice,
+    syncProductStock,
+  } = useStore();
   const [selectedQty, setSelectedQty] = useState(1);
   const cartItem = cart.find((item) => item.product.productId === product.productId);
   const inCart = Boolean(cartItem);
-  const maxStock = Math.max(0, product.quantity);
+  const maxStock =
+    stockByProductId[product.productId] ?? Math.max(0, product.quantity);
   const outOfStock = maxStock <= 0;
-  const displayQty = outOfStock ? 0 : Math.min(cartItem ? cartItem.quantity : selectedQty, maxStock);
+  const displayQty = outOfStock
+    ? 0
+    : Math.min(cartItem ? cartItem.quantity : selectedQty, maxStock);
   const wishlisted = isWishlisted(product.productId);
+  const notice = stockNotices[product.productId];
+
+  useEffect(() => {
+    if (maxStock > 0 && selectedQty > maxStock) {
+      setSelectedQty(maxStock);
+    }
+  }, [maxStock, selectedQty]);
 
   const handleDecrease = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -40,25 +60,61 @@ export function DbProductCard({
     }
   };
 
-  const handleIncrease = (e: React.MouseEvent) => {
+  const handleIncrease = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (outOfStock) return;
-    if (cartItem) {
-      if (cartItem.quantity < maxStock) {
-        updateQuantity(product.productId, cartItem.quantity + 1);
+
+    const currentQty = cartItem ? cartItem.quantity : selectedQty;
+    const freshStock = await syncProductStock(product.productId, maxStock);
+
+    if (freshStock <= 0) {
+      if (cartItem) updateQuantity(product.productId, 0);
+      setProductStockNotice(product.productId, "This item is out of stock.");
+      return;
+    }
+
+    const desired = currentQty + 1;
+    if (desired > freshStock) {
+      if (cartItem) {
+        updateQuantity(product.productId, freshStock);
+      } else {
+        setSelectedQty(freshStock);
       }
+      setProductStockNotice(
+        product.productId,
+        `Only ${freshStock} in stock — updated to ${freshStock}.`
+      );
+      return;
+    }
+
+    if (cartItem) {
+      updateQuantity(product.productId, desired);
     } else {
-      setSelectedQty((q) => Math.min(maxStock, q + 1));
+      setSelectedQty(desired);
     }
   };
 
-  const handleAddToCart = (e: React.MouseEvent) => {
+  const handleAddToCart = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!inCart && !outOfStock) {
-      addToCart(product, Math.min(selectedQty, maxStock), false);
+    if (inCart || outOfStock) return;
+
+    const freshStock = await syncProductStock(product.productId, maxStock);
+    if (freshStock <= 0) {
+      setProductStockNotice(product.productId, "This item is currently out of stock.");
+      return;
     }
+
+    const qtyToAdd = Math.min(selectedQty, freshStock);
+    if (selectedQty > freshStock) {
+      setSelectedQty(qtyToAdd);
+      setProductStockNotice(
+        product.productId,
+        `Only ${freshStock} in stock — added ${qtyToAdd}.`
+      );
+    }
+    addToCart({ ...product, quantity: freshStock }, qtyToAdd, false);
   };
 
   return (
@@ -133,9 +189,26 @@ export function DbProductCard({
               </span>
             )}
           </div>
-          {product.quantity > 0 && product.quantity <= 5 && (
-            <p className="mt-1 text-[10.5px] font-medium text-amber-700">
-              Only {product.quantity} left in stock
+
+          <p
+            className={`mt-1 text-[10.5px] font-medium ${
+              outOfStock
+                ? "text-rose-700"
+                : maxStock <= 5
+                  ? "text-amber-700"
+                  : "text-emerald-700"
+            }`}
+          >
+            {outOfStock
+              ? "Out of stock (0 left)"
+              : maxStock <= 5
+                ? `Only ${maxStock} left in stock`
+                : `In stock: ${maxStock}`}
+          </p>
+
+          {notice && (
+            <p className="mt-0.5 text-[10px] font-semibold text-rose-700 leading-tight">
+              {notice}
             </p>
           )}
         </div>
@@ -165,7 +238,7 @@ export function DbProductCard({
               <button
                 type="button"
                 aria-label="Increase quantity"
-                disabled={outOfStock || displayQty >= maxStock}
+                disabled={outOfStock}
                 onClick={handleIncrease}
                 className="p-1 text-espresso hover:bg-blush-soft rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
               >

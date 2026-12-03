@@ -37,6 +37,11 @@ export default function CartPage() {
     removeFromCart,
     applyCoupon,
     removeCoupon,
+    refreshCart,
+    stockByProductId,
+    stockNotices,
+    setProductStockNotice,
+    syncProductStock,
   } = useStore();
 
   const [couponInput, setCouponInput] = useState("");
@@ -47,13 +52,14 @@ export default function CartPage() {
   const [availableCoupons, setAvailableCoupons] = useState<CouponSummary[]>([]);
 
   useEffect(() => {
+    void refreshCart();
     fetch("/api/cart/shipping")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.coupons)) setAvailableCoupons(d.coupons);
       })
       .catch(() => {});
-  }, []);
+  }, [refreshCart]);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,7 +102,29 @@ export default function CartPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Left: Cart Items */}
           <div className="lg:col-span-7 space-y-4">
-            {cart.map(({ product, quantity }) => (
+            {cart.map(({ product, quantity }) => {
+              const liveStock = stockByProductId[product.productId] ?? Math.max(0, product.quantity);
+              const notice = stockNotices[product.productId];
+              const handleCartIncrease = async () => {
+                const freshStock = await syncProductStock(product.productId, liveStock);
+                if (freshStock <= 0) {
+                  updateQuantity(product.productId, 0);
+                  setProductStockNotice(product.productId, "This item is out of stock.");
+                  return;
+                }
+                const desired = quantity + 1;
+                if (desired > freshStock) {
+                  updateQuantity(product.productId, freshStock);
+                  setProductStockNotice(
+                    product.productId,
+                    `Only ${freshStock} in stock — updated to ${freshStock}.`
+                  );
+                  return;
+                }
+                updateQuantity(product.productId, desired);
+              };
+
+              return (
               <div
                 key={product.productId}
                 className="flex flex-row items-start sm:items-center gap-3.5 sm:gap-4 p-3.5 sm:p-4 rounded-2xl bg-white/90 border border-blush/50 shadow-card"
@@ -125,7 +153,7 @@ export default function CartPage() {
                         SKU: {product.model}
                       </p>
                     )}
-                    <div className="mt-1.5 flex items-center gap-2">
+                    <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-bold text-espresso">
                         ₹{product.effectivePrice.toLocaleString("en-IN")}
                       </span>
@@ -135,7 +163,23 @@ export default function CartPage() {
                             ₹{product.price.toLocaleString("en-IN")}
                           </span>
                         )}
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          liveStock <= 0
+                            ? "text-rose-700"
+                            : liveStock <= 5
+                              ? "text-amber-700"
+                              : "text-emerald-700"
+                        }`}
+                      >
+                        {liveStock <= 0 ? "· Out of stock" : `· In stock: ${liveStock}`}
+                      </span>
                     </div>
+                    {notice && (
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700">
+                        {notice}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-4 pt-1 sm:pt-0 border-t border-blush/35 sm:border-0">
@@ -152,8 +196,8 @@ export default function CartPage() {
                       </span>
                       <button
                         type="button"
-                        disabled={product.quantity <= 0 || quantity >= product.quantity}
-                        onClick={() => updateQuantity(product.productId, quantity + 1)}
+                        disabled={liveStock <= 0}
+                        onClick={() => void handleCartIncrease()}
                         className="p-1 text-espresso disabled:opacity-35 disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -164,13 +208,19 @@ export default function CartPage() {
                       <div className="text-sm font-bold text-espresso">
                         ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
                       </div>
-                      {product.quantity <= 0 ? (
+                      {liveStock <= 0 ? (
                         <p className="text-[10px] font-semibold text-rose-700">Out of stock</p>
-                      ) : quantity > product.quantity || product.quantity <= 5 ? (
-                        <p className="text-[10px] font-medium text-amber-700">
-                          {product.quantity} left in stock
+                      ) : (
+                        <p
+                          className={`text-[10px] font-medium ${
+                            quantity > liveStock || liveStock <= 5
+                              ? "text-amber-700"
+                              : "text-cocoa/60"
+                          }`}
+                        >
+                          Stock: {liveStock}
                         </p>
-                      ) : null}
+                      )}
                     </div>
 
                     <button
@@ -184,7 +234,8 @@ export default function CartPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Right: Coupon & Shipping Summary */}

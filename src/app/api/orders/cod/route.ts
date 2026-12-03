@@ -29,6 +29,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("COD checkout error:", err);
     const message = err instanceof Error ? err.message : "Checkout failed.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const status = /stock|available/i.test(message) ? 409 : 500;
+    return NextResponse.json({ error: message }, { status });
   }
 }

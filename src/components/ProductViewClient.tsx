@@ -32,55 +32,54 @@ export function ProductViewClient({
   relatedProducts: DbProduct[];
 }) {
   const router = useRouter();
-  const { cart, addToCart, updateQuantity, toggleWishlist, isWishlisted, recordViewed } = useStore();
+  const {
+    cart,
+    addToCart,
+    updateQuantity,
+    toggleWishlist,
+    isWishlisted,
+    recordViewed,
+    stockByProductId,
+    stockNotices,
+    setProductStockNotice,
+    syncProductStock,
+  } = useStore();
   const [activeIndex, setActiveIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [popupOpen, setPopupOpen] = useState(false);
-  const [liveQty, setLiveQty] = useState<number>(Math.max(0, product.quantity));
 
+  const liveQty =
+    stockByProductId[product.productId] ?? Math.max(0, product.quantity);
   const cartItem = cart.find((item) => item.product.productId === product.productId);
   const inCart = Boolean(cartItem);
-  const displayQty = cartItem ? cartItem.quantity : quantity;
+  const displayQty = liveQty <= 0 ? 0 : Math.min(cartItem ? cartItem.quantity : quantity, liveQty);
+  const stockNotice = stockNotices[product.productId];
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
 
   useEffect(() => {
-    setLiveQty(Math.max(0, product.quantity));
-  }, [product.productId, product.quantity]);
+    if (liveQty > 0 && quantity > liveQty) {
+      setQuantity(liveQty);
+    }
+  }, [liveQty, quantity]);
 
   useEffect(() => {
-    let cancelled = false;
-    const syncStock = async () => {
-      try {
-        const res = await fetch(`/api/products?ids=${product.productId}`, {
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const found = Array.isArray(data.products) ? data.products[0] : null;
-        if (!cancelled && found && typeof found.quantity === "number") {
-          const nextStock = Math.max(0, found.quantity);
-          setLiveQty(nextStock);
-          setQuantity((q) => (nextStock > 0 ? Math.min(q, nextStock) : 1));
-        }
-      } catch {
-        // ignore transient network errors
-      }
+    const syncStock = () => {
+      void syncProductStock(product.productId, product.quantity);
     };
 
     syncStock();
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void syncStock();
+      if (document.visibilityState === "visible") syncStock();
     }, 15000);
     window.addEventListener("focus", syncStock);
     return () => {
-      cancelled = true;
       clearInterval(timer);
       window.removeEventListener("focus", syncStock);
     };
-  }, [product.productId]);
+  }, [product.productId, product.quantity, syncProductStock]);
 
   useEffect(() => {
     recordViewed(product);
@@ -109,13 +108,26 @@ export function ProductViewClient({
     setZoomOrigin({ x, y });
   };
 
-  const handleAddToCart = () => {
-    if (!inCart && liveQty > 0) {
-      addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
+  const handleAddToCart = async () => {
+    if (inCart || liveQty <= 0) return;
+    const freshStock = await syncProductStock(product.productId, liveQty);
+    if (freshStock <= 0) {
+      setProductStockNotice(product.productId, "This item is currently out of stock.");
+      return;
     }
+    const qtyToAdd = Math.min(quantity, freshStock);
+    if (quantity > freshStock) {
+      setQuantity(qtyToAdd);
+      setProductStockNotice(
+        product.productId,
+        `Only ${freshStock} in stock — added ${qtyToAdd}.`
+      );
+    }
+    addToCart({ ...product, quantity: freshStock }, qtyToAdd, false);
   };
 
   const handleDecreaseQty = () => {
+    if (liveQty <= 0) return;
     if (cartItem) {
       const next = cartItem.quantity - 1;
       updateQuantity(product.productId, next);
@@ -125,21 +137,49 @@ export function ProductViewClient({
     }
   };
 
-  const handleIncreaseQty = () => {
+  const handleIncreaseQty = async () => {
     if (liveQty <= 0) return;
-    if (cartItem) {
-      if (cartItem.quantity < liveQty) {
-        updateQuantity(product.productId, cartItem.quantity + 1);
+    const currentQty = cartItem ? cartItem.quantity : quantity;
+    const freshStock = await syncProductStock(product.productId, liveQty);
+    if (freshStock <= 0) {
+      if (cartItem) updateQuantity(product.productId, 0);
+      setProductStockNotice(product.productId, "This item is currently out of stock.");
+      return;
+    }
+
+    const desired = currentQty + 1;
+    if (desired > freshStock) {
+      if (cartItem) {
+        updateQuantity(product.productId, freshStock);
+      } else {
+        setQuantity(freshStock);
       }
+      setProductStockNotice(
+        product.productId,
+        `Only ${freshStock} in stock — updated to ${freshStock}.`
+      );
+      return;
+    }
+
+    if (cartItem) {
+      updateQuantity(product.productId, desired);
     } else {
-      setQuantity((q) => Math.min(liveQty, q + 1));
+      setQuantity(desired);
     }
   };
 
-  const handleBuyNow = () => {
+  const handleBuyNow = async () => {
     if (liveQty <= 0) return;
+    const freshStock = await syncProductStock(product.productId, liveQty);
+    if (freshStock <= 0) {
+      setProductStockNotice(product.productId, "This item is currently out of stock.");
+      return;
+    }
     if (!cartItem) {
-      addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
+      const qtyToAdd = Math.min(quantity, freshStock);
+      addToCart({ ...product, quantity: freshStock }, qtyToAdd, false);
+    } else if (cartItem.quantity > freshStock) {
+      updateQuantity(product.productId, freshStock);
     }
     router.push("/checkout");
   };
@@ -349,7 +389,7 @@ export function ProductViewClient({
                   </span>
                   <button
                     type="button"
-                    disabled={liveQty <= 0 || displayQty >= liveQty}
+                    disabled={liveQty <= 0}
                     onClick={handleIncreaseQty}
                     className="p-2 text-espresso hover:bg-blush-soft rounded-full disabled:opacity-40"
                     aria-label="Increase quantity"
@@ -412,6 +452,12 @@ export function ProductViewClient({
                   ? "Currently Out of Stock"
                   : `Buy Now · ₹${(product.effectivePrice * displayQty).toLocaleString("en-IN")}`}
               </motion.button>
+
+              {stockNotice && (
+                <p className="text-xs font-semibold text-rose-700 bg-rose-50 px-3.5 py-2 rounded-xl border border-rose-200">
+                  {stockNotice}
+                </p>
+              )}
             </div>
 
             {/* Trust Highlights */}

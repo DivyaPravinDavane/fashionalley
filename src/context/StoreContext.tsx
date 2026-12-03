@@ -48,6 +48,10 @@ interface StoreContextValue {
   refreshUser: () => Promise<void>;
   refreshCart: () => Promise<void>;
   logout: () => Promise<void>;
+  stockByProductId: Record<number, number>;
+  stockNotices: Record<number, string>;
+  setProductStockNotice: (productId: number, msg: string) => void;
+  syncProductStock: (productId: number, fallbackStock?: number) => Promise<number>;
   cartCount: number;
   cartSubtotal: number;
   shippingCost: number;
@@ -74,23 +78,70 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [stockByProductId, setStockByProductId] = useState<Record<number, number>>({});
+  const [stockNotices, setStockNotices] = useState<Record<number, string>>({});
+  const noticeTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const toastMessage: string | null = null;
   const cartQueueRef = useRef<Promise<void>>(Promise.resolve());
   const cartSeqRef = useRef(0);
 
-  const enqueueCartSync = useCallback((task: () => Promise<Response>) => {
-    const seq = ++cartSeqRef.current;
-    cartQueueRef.current = cartQueueRef.current
-      .then(async () => {
-        const res = await task();
-        if (!res.ok && res.status !== 409) return;
-        const data = await res.json();
-        if (seq === cartSeqRef.current && Array.isArray(data.items)) {
-          setCart(data.items);
-        }
-      })
-      .catch(() => { });
+  const setProductStockNotice = useCallback((productId: number, msg: string) => {
+    setStockNotices((prev) => ({ ...prev, [productId]: msg }));
+    if (noticeTimersRef.current[productId]) {
+      clearTimeout(noticeTimersRef.current[productId]);
+    }
+    noticeTimersRef.current[productId] = setTimeout(() => {
+      setStockNotices((prev) => {
+        if (!(productId in prev)) return prev;
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+    }, 3200);
   }, []);
+
+  const mergeStockFromItems = useCallback((items: { product: DbProduct }[]) => {
+    setStockByProductId((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const it of items) {
+        const pid = it.product?.productId;
+        const qty = it.product?.quantity;
+        if (pid && typeof qty === "number" && next[pid] !== qty) {
+          next[pid] = Math.max(0, qty);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const enqueueCartSync = useCallback(
+    (task: () => Promise<Response>) => {
+      const seq = ++cartSeqRef.current;
+      cartQueueRef.current = cartQueueRef.current
+        .then(async () => {
+          const res = await task();
+          if (!res.ok && res.status !== 409) return;
+          const data = await res.json();
+          if (typeof data.productId === "number" && typeof data.maxStock === "number") {
+            const maxQty = Math.max(0, data.maxStock);
+            setStockByProductId((prev) => ({ ...prev, [data.productId]: maxQty }));
+            if (res.status === 409 && data.error) {
+              setProductStockNotice(data.productId, String(data.error));
+            } else if (data.clamped && data.notice) {
+              setProductStockNotice(data.productId, String(data.notice));
+            }
+          }
+          if (seq === cartSeqRef.current && Array.isArray(data.items)) {
+            mergeStockFromItems(data.items);
+            setCart(data.items);
+          }
+        })
+        .catch(() => { });
+    },
+    [mergeStockFromItems, setProductStockNotice]
+  );
 
   const loadDbCart = useCallback(async () => {
     try {
@@ -98,18 +149,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.items)) {
-          setCart(
-            data.items.map((it: { product: DbProduct; quantity: number }) => ({
-              product: it.product,
-              quantity: it.quantity,
-            }))
-          );
+          const normalized = data.items.map((it: { product: DbProduct; quantity: number }) => ({
+            product: it.product,
+            quantity: it.quantity,
+          }));
+          mergeStockFromItems(normalized);
+          setCart(normalized);
         }
       }
     } catch {
       // ignore network glitches
     }
-  }, []);
+  }, [mergeStockFromItems]);
+
+  const syncProductStock = useCallback(
+    async (productId: number, fallbackStock = 0): Promise<number> => {
+      try {
+        const res = await fetch(`/api/products?ids=${productId}`, { cache: "no-store" });
+        if (!res.ok) return fallbackStock;
+        const data = await res.json();
+        const found = Array.isArray(data.products) ? data.products[0] : null;
+        if (!found || typeof found.quantity !== "number") {
+          setStockByProductId((prev) => ({ ...prev, [productId]: 0 }));
+          return 0;
+        }
+        const live = Math.max(0, Number(found.quantity));
+        setStockByProductId((prev) => ({ ...prev, [productId]: live }));
+        return live;
+      } catch {
+        return fallbackStock;
+      }
+    },
+    []
+  );
 
   const loadDbWishlist = useCallback(async (loggedIn: boolean) => {
     if (!loggedIn) {
@@ -360,6 +432,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
         refreshCart: loadDbCart,
         logout,
+        stockByProductId,
+        stockNotices,
+        setProductStockNotice,
+        syncProductStock,
         cartCount,
         cartSubtotal,
         shippingCost,
