@@ -38,10 +38,47 @@ export function ProductViewClient({
   const [zoomActive, setZoomActive] = useState(false);
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [popupOpen, setPopupOpen] = useState(false);
+  const [liveQty, setLiveQty] = useState<number>(Math.max(0, product.quantity));
 
   const inCart = cart.some((item) => item.product.productId === product.productId);
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
+
+  useEffect(() => {
+    setLiveQty(Math.max(0, product.quantity));
+  }, [product.productId, product.quantity]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const syncStock = async () => {
+      try {
+        const res = await fetch(`/api/products?ids=${product.productId}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const found = Array.isArray(data.products) ? data.products[0] : null;
+        if (!cancelled && found && typeof found.quantity === "number") {
+          const nextStock = Math.max(0, found.quantity);
+          setLiveQty(nextStock);
+          setQuantity((q) => (nextStock > 0 ? Math.min(q, nextStock) : 1));
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    syncStock();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void syncStock();
+    }, 15000);
+    window.addEventListener("focus", syncStock);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", syncStock);
+    };
+  }, [product.productId]);
 
   useEffect(() => {
     recordViewed(product);
@@ -71,13 +108,14 @@ export function ProductViewClient({
   };
 
   const handleAddToCart = () => {
-    if (!inCart) {
-      addToCart(product, quantity, false);
+    if (!inCart && liveQty > 0) {
+      addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
     }
   };
 
   const handleBuyNow = () => {
-    addToCart(product, quantity, false);
+    if (liveQty <= 0) return;
+    addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
     router.push("/checkout");
   };
 
@@ -225,9 +263,21 @@ export function ProductViewClient({
                     SKU: {product.model}
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                    liveQty <= 0
+                      ? "text-rose-700"
+                      : liveQty <= 5
+                        ? "text-amber-700"
+                        : "text-emerald-700"
+                  }`}
+                >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {product.quantity > 0 ? `In Stock (${product.quantity})` : "Available"}
+                  {liveQty <= 0
+                    ? "Out of Stock"
+                    : liveQty <= 5
+                      ? `Only ${liveQty} left in stock`
+                      : `In Stock (${liveQty} available)`}
                 </span>
               </div>
 
@@ -262,8 +312,9 @@ export function ProductViewClient({
                 <div className="inline-flex items-center rounded-full border border-blush bg-white px-2 py-1.5 shadow-xs">
                   <button
                     type="button"
+                    disabled={liveQty <= 0 || quantity <= 1}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="p-2 text-espresso hover:bg-blush-soft rounded-full"
+                    className="p-2 text-espresso hover:bg-blush-soft rounded-full disabled:opacity-40"
                     aria-label="Decrease quantity"
                   >
                     <Minus className="w-3.5 h-3.5" />
@@ -273,8 +324,9 @@ export function ProductViewClient({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setQuantity((q) => q + 1)}
-                    className="p-2 text-espresso hover:bg-blush-soft rounded-full"
+                    disabled={liveQty <= 0 || quantity >= liveQty}
+                    onClick={() => setQuantity((q) => Math.min(liveQty, q + 1))}
+                    className="p-2 text-espresso hover:bg-blush-soft rounded-full disabled:opacity-40"
                     aria-label="Increase quantity"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -282,16 +334,21 @@ export function ProductViewClient({
                 </div>
 
                 <motion.button
-                  whileTap={{ scale: 0.98 }}
+                  whileTap={{ scale: liveQty <= 0 ? 1 : 0.98 }}
                   type="button"
+                  disabled={liveQty <= 0}
                   onClick={handleAddToCart}
                   className={`flex-1 py-3.5 px-6 rounded-full text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors border ${
-                    inCart
-                      ? "bg-espresso text-ivory border-espresso"
-                      : "bg-blush-soft hover:bg-blush text-espresso border-blush"
+                    liveQty <= 0
+                      ? "bg-blush-soft/50 text-cocoa/55 border-blush/50 cursor-not-allowed"
+                      : inCart
+                        ? "bg-espresso text-ivory border-espresso"
+                        : "bg-blush-soft hover:bg-blush text-espresso border-blush"
                   }`}
                 >
-                  {inCart ? (
+                  {liveQty <= 0 ? (
+                    <span>Out of Stock</span>
+                  ) : inCart ? (
                     <>
                       <Check className="w-4 h-4" />
                       <span>Added</span>
@@ -320,12 +377,15 @@ export function ProductViewClient({
               </div>
 
               <motion.button
-                whileTap={{ scale: 0.99 }}
+                whileTap={{ scale: liveQty <= 0 ? 1 : 0.99 }}
                 type="button"
+                disabled={liveQty <= 0}
                 onClick={handleBuyNow}
-                className="w-full py-4 px-8 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] transition-all shadow-soft"
+                className="w-full py-4 px-8 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs sm:text-sm font-semibold uppercase tracking-[0.14em] transition-all shadow-soft disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Buy Now · ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
+                {liveQty <= 0
+                  ? "Currently Out of Stock"
+                  : `Buy Now · ₹${(product.effectivePrice * quantity).toLocaleString("en-IN")}`}
               </motion.button>
             </div>
 

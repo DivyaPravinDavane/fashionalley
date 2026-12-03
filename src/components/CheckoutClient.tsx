@@ -56,6 +56,7 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     cartTotal,
     appliedCoupon,
     clearCart,
+    refreshCart,
     showToast,
   } = useStore();
 
@@ -78,6 +79,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     total: number;
     method: string;
   } | null>(null);
+
+  useEffect(() => {
+    void refreshCart();
+  }, [refreshCart]);
 
   useEffect(() => {
     if (user) {
@@ -107,6 +112,19 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     setErrorMsg(null);
     if (cart.length === 0) {
       setErrorMsg("Your cart is empty.");
+      return;
+    }
+
+    const outOfStockItem = cart.find(
+      (c) => c.product.quantity <= 0 || c.quantity > c.product.quantity
+    );
+    if (outOfStockItem) {
+      setErrorMsg(
+        outOfStockItem.product.quantity <= 0
+          ? `"${outOfStockItem.product.name}" is out of stock. Please remove it from your cart.`
+          : `Only ${outOfStockItem.product.quantity} left in stock for "${outOfStockItem.product.name}". Please update your cart quantity.`
+      );
+      void refreshCart();
       return;
     }
 

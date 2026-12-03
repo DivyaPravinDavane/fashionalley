@@ -32,14 +32,22 @@ export async function calculateOrderTotals(
     throw new Error("Your cart is empty.");
   }
 
-  const ids = items.map((i) => Number(i.productId)).filter((n) => n > 0);
+  const merged = new Map<number, number>();
+  for (const i of items) {
+    const pid = Number(i.productId);
+    const q = Math.max(1, Math.floor(Number(i.quantity || 1)));
+    if (Number.isFinite(pid) && pid > 0) {
+      merged.set(pid, (merged.get(pid) || 0) + q);
+    }
+  }
+  const ids = Array.from(merged.keys());
   if (ids.length === 0) throw new Error("Invalid cart items.");
 
   const placeholders = ids.map(() => "?").join(",");
   const [rows] = await pool.query<RowDataPacket[]>(
     `
     SELECT
-      p.product_id, p.model, p.price, pd.name,
+      p.product_id, p.model, p.price, p.quantity, p.subtract, pd.name,
       (
         SELECT ps.price FROM oc_product_special ps
         WHERE ps.product_id = p.product_id
@@ -54,7 +62,10 @@ export async function calculateOrderTotals(
     ids
   );
 
-  const prodMap = new Map<number, { name: string; model: string; unitPrice: number }>();
+  const prodMap = new Map<
+    number,
+    { name: string; model: string; unitPrice: number; stockQty: number; subtract: boolean }
+  >();
   for (const r of rows) {
     const base = Math.round(Number(r.price || 0));
     const spec =
@@ -66,16 +77,24 @@ export async function calculateOrderTotals(
       name: String(r.name || "Product"),
       model: String(r.model || ""),
       unitPrice,
+      stockQty: Math.max(0, Number(r.quantity || 0)),
+      subtract: Number(r.subtract ?? 1) === 1,
     });
   }
 
-  const lineItems = items
-    .map((item) => {
-      const p = prodMap.get(Number(item.productId));
+  const lineItems = ids
+    .map((pid) => {
+      const p = prodMap.get(pid);
       if (!p) return null;
-      const qty = Math.max(1, Number(item.quantity || 1));
+      const qty = merged.get(pid) || 1;
+      if (p.subtract && p.stockQty <= 0) {
+        throw new Error(`"${p.name}" is currently out of stock.`);
+      }
+      if (p.subtract && qty > p.stockQty) {
+        throw new Error(`Only ${p.stockQty} left in stock for "${p.name}".`);
+      }
       return {
-        productId: Number(item.productId),
+        productId: pid,
         name: p.name,
         model: p.model,
         quantity: qty,
@@ -218,8 +237,36 @@ export async function createOpenCartOrder(params: {
 
     const orderId = orderRes.insertId;
 
-    // Insert order products
+    // Verify & atomically decrement real-time stock, then insert order products
     for (const item of totals.lineItems) {
+      const [[lockedProd]] = await conn.query<RowDataPacket[]>(
+        `SELECT quantity, subtract, status FROM oc_product WHERE product_id = ? FOR UPDATE`,
+        [item.productId]
+      );
+      if (!lockedProd || Number(lockedProd.status) !== 1) {
+        throw new Error(`"${item.name}" is no longer available.`);
+      }
+      if (Number(lockedProd.subtract ?? 1) === 1) {
+        const available = Math.max(0, Number(lockedProd.quantity || 0));
+        if (available < item.quantity) {
+          throw new Error(
+            available <= 0
+              ? `"${item.name}" is out of stock.`
+              : `Only ${available} left in stock for "${item.name}".`
+          );
+        }
+        await conn.query(
+          `
+          UPDATE oc_product
+          SET quantity = GREATEST(0, quantity - ?),
+              stock_status_id = CASE WHEN quantity - ? <= 0 THEN 5 ELSE stock_status_id END,
+              date_modified = NOW()
+          WHERE product_id = ?
+          `,
+          [item.quantity, item.quantity, item.productId]
+        );
+      }
+
       await conn.query(
         `
         INSERT INTO oc_order_product (

@@ -129,12 +129,15 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "productId required" }, { status: 400 });
     }
     const pool = getPool();
+    const nextQty = Math.max(0, Number(b.quantity || 0));
+    const stockStatusId = nextQty <= 0 ? 5 : 7;
     await pool.query(
-      `UPDATE oc_product SET model = ?, price = ?, quantity = ?, status = ?, image = ?, date_modified = NOW() WHERE product_id = ?`,
+      `UPDATE oc_product SET model = ?, price = ?, quantity = ?, stock_status_id = ?, status = ?, image = ?, date_modified = NOW() WHERE product_id = ?`,
       [
         String(b.model || "").slice(0, 64),
         Number(b.price || 0),
-        Number(b.quantity || 0),
+        nextQty,
+        stockStatusId,
         b.status ? 1 : 0,
         String(b.image || ""),
         productId,

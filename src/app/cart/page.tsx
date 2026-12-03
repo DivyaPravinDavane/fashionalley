@@ -152,8 +152,9 @@ export default function CartPage() {
                       </span>
                       <button
                         type="button"
+                        disabled={product.quantity <= 0 || quantity >= product.quantity}
                         onClick={() => updateQuantity(product.productId, quantity + 1)}
-                        className="p-1 text-espresso"
+                        className="p-1 text-espresso disabled:opacity-35 disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -163,6 +164,13 @@ export default function CartPage() {
                       <div className="text-sm font-bold text-espresso">
                         ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
                       </div>
+                      {product.quantity <= 0 ? (
+                        <p className="text-[10px] font-semibold text-rose-700">Out of stock</p>
+                      ) : quantity > product.quantity || product.quantity <= 5 ? (
+                        <p className="text-[10px] font-medium text-amber-700">
+                          {product.quantity} left in stock
+                        </p>
+                      ) : null}
                     </div>
 
                     <button

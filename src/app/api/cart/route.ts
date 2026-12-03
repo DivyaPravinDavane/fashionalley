@@ -5,6 +5,25 @@ import { RowDataPacket } from "mysql2";
 import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
 import { getSessionUser, CART_SESSION_COOKIE } from "@/lib/auth";
 
+export const dynamic = "force-dynamic";
+
+async function getLiveProductStock(productId: number): Promise<{
+  available: boolean;
+  maxStock: number;
+}> {
+  const pool = getPool();
+  const [[row]] = await pool.query<RowDataPacket[]>(
+    `SELECT quantity, subtract, status FROM oc_product WHERE product_id = ? LIMIT 1`,
+    [productId]
+  );
+  if (!row || Number(row.status) !== 1) {
+    return { available: false, maxStock: 0 };
+  }
+  const subtract = Number(row.subtract ?? 1) === 1;
+  const qty = Math.max(0, Number(row.quantity || 0));
+  return { available: true, maxStock: subtract ? qty : 9999 };
+}
+
 function getOrCreateCartSid(): { sid: string; isNew: boolean } {
   const existing = cookies().get(CART_SESSION_COOKIE)?.value;
   if (existing && existing.length >= 8) {
@@ -107,26 +126,57 @@ export async function POST(req: Request) {
     const whereClause = cid > 0 ? "customer_id = ? AND product_id = ?" : "customer_id = 0 AND session_id = ? AND product_id = ?";
     const whereParams = cid > 0 ? [cid, productId] : [sid, productId];
 
+    const stock = await getLiveProductStock(productId);
+    if (!stock.available) {
+      const items = await fetchDbCart(cid, sid);
+      return attachSidCookie(
+        NextResponse.json({ error: "Product not found or unavailable.", items }, { status: 404 }),
+        sid,
+        isNew
+      );
+    }
+
+    if (stock.maxStock <= 0) {
+      await pool.query(`DELETE FROM oc_cart WHERE ${whereClause}`, whereParams);
+      const items = await fetchDbCart(cid, sid);
+      return attachSidCookie(
+        NextResponse.json(
+          { error: "This item is currently out of stock.", maxStock: 0, items },
+          { status: 409 }
+        ),
+        sid,
+        isNew
+      );
+    }
+
     const [[existing]] = await pool.query<RowDataPacket[]>(
       `SELECT cart_id, quantity FROM oc_cart WHERE ${whereClause} LIMIT 1`,
       whereParams
     );
 
+    const requestedTotal = (existing ? Number(existing.quantity || 0) : 0) + quantity;
+    const finalQty = Math.min(requestedTotal, stock.maxStock);
+    const clamped = requestedTotal > stock.maxStock;
+
     if (existing) {
       await pool.query(
-        `UPDATE oc_cart SET quantity = quantity + ? WHERE cart_id = ?`,
-        [quantity, existing.cart_id]
+        `UPDATE oc_cart SET quantity = ? WHERE cart_id = ?`,
+        [finalQty, existing.cart_id]
       );
     } else {
       await pool.query(
         `INSERT INTO oc_cart (api_id, customer_id, session_id, product_id, recurring_id, \`option\`, quantity, date_added, exid, mobile)
          VALUES (0, ?, ?, ?, 0, '[]', ?, NOW(), 0, '')`,
-        [cid, sid, productId, quantity]
+        [cid, sid, productId, finalQty]
       );
     }
 
     const items = await fetchDbCart(cid, sid);
-    return attachSidCookie(NextResponse.json({ items }), sid, isNew);
+    return attachSidCookie(
+      NextResponse.json({ items, clamped, maxStock: stock.maxStock }),
+      sid,
+      isNew
+    );
   } catch (err) {
     console.error("POST /api/cart error:", err);
     return NextResponse.json({ error: "Failed to update cart" }, { status: 500 });
@@ -147,15 +197,37 @@ export async function PATCH(req: Request) {
 
     if (quantity <= 0) {
       await pool.query(`DELETE FROM oc_cart WHERE ${whereClause}`, whereParams);
-    } else {
-      await pool.query(`UPDATE oc_cart SET quantity = ? WHERE ${whereClause}`, [
-        quantity,
-        ...whereParams,
-      ]);
+      const items = await fetchDbCart(cid, sid);
+      return attachSidCookie(NextResponse.json({ items }), sid, isNew);
     }
 
+    const stock = await getLiveProductStock(productId);
+    if (!stock.available || stock.maxStock <= 0) {
+      await pool.query(`DELETE FROM oc_cart WHERE ${whereClause}`, whereParams);
+      const items = await fetchDbCart(cid, sid);
+      return attachSidCookie(
+        NextResponse.json(
+          { error: "This item is currently out of stock.", maxStock: 0, items },
+          { status: 409 }
+        ),
+        sid,
+        isNew
+      );
+    }
+
+    const finalQty = Math.min(Math.floor(quantity), stock.maxStock);
+    const clamped = quantity > stock.maxStock;
+    await pool.query(`UPDATE oc_cart SET quantity = ? WHERE ${whereClause}`, [
+      finalQty,
+      ...whereParams,
+    ]);
+
     const items = await fetchDbCart(cid, sid);
-    return attachSidCookie(NextResponse.json({ items }), sid, isNew);
+    return attachSidCookie(
+      NextResponse.json({ items, clamped, maxStock: stock.maxStock }),
+      sid,
+      isNew
+    );
   } catch (err) {
     console.error("PATCH /api/cart error:", err);
     return NextResponse.json({ error: "Failed to update quantity" }, { status: 500 });

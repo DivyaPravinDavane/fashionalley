@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
 import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const raw = (searchParams.get("ids") || "")
@@ -52,7 +54,10 @@ export async function GET(req: Request) {
       };
     });
 
-    return NextResponse.json({ products });
+    return NextResponse.json(
+      { products },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     console.error("Products lookup error:", err);
     return NextResponse.json({ products: [] });

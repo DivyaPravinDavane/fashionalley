@@ -20,12 +20,13 @@ export function DbProductCard({
 }) {
   const { cart, addToCart, toggleWishlist, isWishlisted } = useStore();
   const inCart = cart.some((item) => item.product.productId === product.productId);
+  const outOfStock = product.quantity <= 0;
   const wishlisted = isWishlisted(product.productId);
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!inCart) {
+    if (!inCart && !outOfStock) {
       addToCart(product, 1, false);
     }
   };
@@ -48,10 +49,16 @@ export function DbProductCard({
           />
         </Link>
 
-        {product.discountPercent > 0 && (
-          <span className="absolute top-2 left-2 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-espresso text-ivory text-[9px] sm:text-[10px] font-semibold tracking-wide">
-            {product.discountPercent}% OFF
+        {outOfStock ? (
+          <span className="absolute top-2 left-2 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-rose-700 text-ivory text-[9px] sm:text-[10px] font-semibold tracking-wide">
+            Out of Stock
           </span>
+        ) : (
+          product.discountPercent > 0 && (
+            <span className="absolute top-2 left-2 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-espresso text-ivory text-[9px] sm:text-[10px] font-semibold tracking-wide">
+              {product.discountPercent}% OFF
+            </span>
+          )
         )}
 
         <motion.button
@@ -96,19 +103,29 @@ export function DbProductCard({
               </span>
             )}
           </div>
+          {product.quantity > 0 && product.quantity <= 5 && (
+            <p className="mt-1 text-[10.5px] font-medium text-amber-700">
+              Only {product.quantity} left in stock
+            </p>
+          )}
         </div>
 
         <motion.button
-          whileTap={{ scale: 0.98 }}
+          whileTap={{ scale: outOfStock ? 1 : 0.98 }}
           type="button"
+          disabled={outOfStock}
           onClick={handleAddToCart}
           className={`w-full py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-[11.5px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-200 ${
-            inCart
-              ? "bg-espresso text-ivory"
-              : "bg-blush-soft hover:bg-blush text-espresso"
+            outOfStock
+              ? "bg-blush-soft/50 text-cocoa/55 cursor-not-allowed"
+              : inCart
+                ? "bg-espresso text-ivory"
+                : "bg-blush-soft hover:bg-blush text-espresso"
           }`}
         >
-          {inCart ? (
+          {outOfStock ? (
+            <span>Out of Stock</span>
+          ) : inCart ? (
             <>
               <Check className="w-3.5 h-3.5" />
               <span>Added</span>

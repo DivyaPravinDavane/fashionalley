@@ -46,6 +46,7 @@ interface StoreContextValue {
   applyCoupon: (code: string) => Promise<{ valid: boolean; message: string }>;
   removeCoupon: () => void;
   refreshUser: () => Promise<void>;
+  refreshCart: () => Promise<void>;
   logout: () => Promise<void>;
   cartCount: number;
   cartSubtotal: number;
@@ -141,6 +142,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   useEffect(() => {
+    const syncOnFocus = () => {
+      if (document.visibilityState === "visible") {
+        void loadDbCart();
+      }
+    };
+    window.addEventListener("focus", syncOnFocus);
+    document.addEventListener("visibilitychange", syncOnFocus);
+    return () => {
+      window.removeEventListener("focus", syncOnFocus);
+      document.removeEventListener("visibilitychange", syncOnFocus);
+    };
+  }, [loadDbCart]);
+
+  useEffect(() => {
+    if (isCartOpen) {
+      void loadDbCart();
+    }
+  }, [isCartOpen, loadDbCart]);
+
+  useEffect(() => {
     try {
       localStorage.setItem("fashionalley_last_viewed", JSON.stringify(lastViewed));
     } catch { }
@@ -152,17 +173,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = (product: DbProduct, qty = 1, openDrawer = false) => {
     void openDrawer;
-    // Optimistic update + immediate MySQL oc_cart sync
+    if (product.quantity <= 0) return;
+    // Optimistic update capped by live product stock + immediate MySQL oc_cart sync
+    const maxAllowed = Math.max(1, product.quantity);
     setCart((prev) => {
       const existing = prev.find((c) => c.product.productId === product.productId);
       if (existing) {
         return prev.map((c) =>
           c.product.productId === product.productId
-            ? { ...c, quantity: c.quantity + qty }
+            ? { ...c, quantity: Math.min(maxAllowed, c.quantity + qty) }
             : c
         );
       }
-      return [...prev, { product, quantity: qty }];
+      return [...prev, { product, quantity: Math.min(maxAllowed, qty) }];
     });
 
     fetch("/api/cart", {
@@ -193,9 +216,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setCart((prev) =>
-      prev.map((c) =>
-        c.product.productId === productId ? { ...c, quantity: qty } : c
-      )
+      prev.map((c) => {
+        if (c.product.productId !== productId) return c;
+        const maxStock = c.product.quantity > 0 ? c.product.quantity : qty;
+        return { ...c, quantity: Math.min(maxStock, qty) };
+      })
     );
     fetch("/api/cart", {
       method: "PATCH",
@@ -328,6 +353,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         applyCoupon,
         removeCoupon,
         refreshUser,
+        refreshCart: loadDbCart,
         logout,
         cartCount,
         cartSubtotal,

@@ -148,8 +148,9 @@ export function CartDrawer() {
                           </span>
                           <button
                             type="button"
+                            disabled={product.quantity > 0 ? quantity >= product.quantity : true}
                             onClick={() => updateQuantity(product.productId, quantity + 1)}
-                            className="p-1 text-espresso"
+                            className="p-1 text-espresso disabled:opacity-35 disabled:cursor-not-allowed"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -158,6 +159,15 @@ export function CartDrawer() {
                           ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
                         </span>
                       </div>
+                      {product.quantity <= 0 ? (
+                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700">
+                          Out of stock — remove to checkout
+                        </p>
+                      ) : product.quantity <= 5 || quantity > product.quantity ? (
+                        <p className="mt-1 text-[10.5px] font-medium text-amber-700">
+                          Only {product.quantity} available in stock
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 ))
