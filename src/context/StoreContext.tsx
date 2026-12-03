@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import type { DbProduct, ShippingConfig } from "@/lib/catalog";
 
@@ -75,6 +75,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const toastMessage: string | null = null;
+  const cartQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const cartSeqRef = useRef(0);
+
+  const enqueueCartSync = useCallback((task: () => Promise<Response>) => {
+    const seq = ++cartSeqRef.current;
+    cartQueueRef.current = cartQueueRef.current
+      .then(async () => {
+        const res = await task();
+        if (!res.ok && res.status !== 409) return;
+        const data = await res.json();
+        if (seq === cartSeqRef.current && Array.isArray(data.items)) {
+          setCart(data.items);
+        }
+      })
+      .catch(() => { });
+  }, []);
 
   const loadDbCart = useCallback(async () => {
     try {
@@ -188,26 +204,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return [...prev, { product, quantity: Math.min(maxAllowed, qty) }];
     });
 
-    fetch("/api/cart", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productId: product.productId, quantity: qty }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.items)) setCart(data.items);
+    enqueueCartSync(() =>
+      fetch("/api/cart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: product.productId, quantity: qty }),
       })
-      .catch(() => { });
+    );
   };
 
   const removeFromCart = (productId: number) => {
     setCart((prev) => prev.filter((c) => c.product.productId !== productId));
-    fetch(`/api/cart?productId=${productId}`, { method: "DELETE" })
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.items)) setCart(data.items);
-      })
-      .catch(() => { });
+    enqueueCartSync(() => fetch(`/api/cart?productId=${productId}`, { method: "DELETE" }));
   };
 
   const updateQuantity = (productId: number, qty: number) => {
@@ -222,22 +230,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ...c, quantity: Math.min(maxStock, qty) };
       })
     );
-    fetch("/api/cart", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productId, quantity: qty }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.items)) setCart(data.items);
+    enqueueCartSync(() =>
+      fetch("/api/cart", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, quantity: qty }),
       })
-      .catch(() => { });
+    );
   };
 
   const clearCart = () => {
     setCart([]);
     setAppliedCoupon(null);
-    fetch("/api/cart", { method: "DELETE" }).catch(() => { });
+    enqueueCartSync(() => fetch("/api/cart", { method: "DELETE" }));
   };
 
   const toggleWishlist = (productId: number) => {

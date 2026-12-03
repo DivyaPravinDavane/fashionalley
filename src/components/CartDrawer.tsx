@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { X, Minus, Plus, Trash2, ShoppingBag, ArrowRight, Truck } from "lucide-react";
+import { X, Trash2, ShoppingBag, ArrowRight, Truck } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 
 export function CartDrawer() {
@@ -11,7 +11,6 @@ export function CartDrawer() {
     cart,
     isCartOpen,
     setIsCartOpen,
-    updateQuantity,
     removeFromCart,
     cartSubtotal,
     shippingCost,
@@ -135,26 +134,9 @@ export function CartDrawer() {
                       </div>
 
                       <div className="flex items-center justify-between mt-2">
-                        <div className="inline-flex items-center rounded-full border border-blush bg-ivory px-1.5 py-0.5">
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(product.productId, quantity - 1)}
-                            className="p-1 text-espresso"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="px-2.5 text-xs font-semibold text-espresso">
-                            {quantity}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={product.quantity > 0 ? quantity >= product.quantity : true}
-                            onClick={() => updateQuantity(product.productId, quantity + 1)}
-                            className="p-1 text-espresso disabled:opacity-35 disabled:cursor-not-allowed"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
+                        <span className="text-xs font-medium text-cocoa/75">
+                          Qty: <span className="font-semibold text-espresso">{quantity}</span>
+                        </span>
                         <span className="text-sm font-bold text-espresso">
                           ₹{(product.effectivePrice * quantity).toLocaleString("en-IN")}
                         </span>

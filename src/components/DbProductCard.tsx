@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Heart, ShoppingCart, Check } from "lucide-react";
+import { Heart, ShoppingCart, Check, Minus, Plus } from "lucide-react";
 import type { DbProduct } from "@/lib/catalog";
 import { useStore } from "@/context/StoreContext";
 
@@ -18,16 +18,46 @@ export function DbProductCard({
   product: DbProduct;
   index?: number;
 }) {
-  const { cart, addToCart, toggleWishlist, isWishlisted } = useStore();
-  const inCart = cart.some((item) => item.product.productId === product.productId);
-  const outOfStock = product.quantity <= 0;
+  const { cart, addToCart, updateQuantity, toggleWishlist, isWishlisted } = useStore();
+  const [selectedQty, setSelectedQty] = useState(1);
+  const cartItem = cart.find((item) => item.product.productId === product.productId);
+  const inCart = Boolean(cartItem);
+  const maxStock = Math.max(0, product.quantity);
+  const outOfStock = maxStock <= 0;
+  const displayQty = outOfStock ? 0 : Math.min(cartItem ? cartItem.quantity : selectedQty, maxStock);
   const wishlisted = isWishlisted(product.productId);
+
+  const handleDecrease = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (outOfStock) return;
+    if (cartItem) {
+      const next = cartItem.quantity - 1;
+      updateQuantity(product.productId, next);
+      if (next <= 0) setSelectedQty(1);
+    } else {
+      setSelectedQty((q) => Math.max(1, q - 1));
+    }
+  };
+
+  const handleIncrease = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (outOfStock) return;
+    if (cartItem) {
+      if (cartItem.quantity < maxStock) {
+        updateQuantity(product.productId, cartItem.quantity + 1);
+      }
+    } else {
+      setSelectedQty((q) => Math.min(maxStock, q + 1));
+    }
+  };
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!inCart && !outOfStock) {
-      addToCart(product, 1, false);
+      addToCart(product, Math.min(selectedQty, maxStock), false);
     }
   };
 
@@ -110,33 +140,68 @@ export function DbProductCard({
           )}
         </div>
 
-        <motion.button
-          whileTap={{ scale: outOfStock ? 1 : 0.98 }}
-          type="button"
-          disabled={outOfStock}
-          onClick={handleAddToCart}
-          className={`w-full py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-[11.5px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-200 ${
-            outOfStock
-              ? "bg-blush-soft/50 text-cocoa/55 cursor-not-allowed"
-              : inCart
-                ? "bg-espresso text-ivory"
-                : "bg-blush-soft hover:bg-blush text-espresso"
-          }`}
-        >
-          {outOfStock ? (
-            <span>Out of Stock</span>
-          ) : inCart ? (
-            <>
-              <Check className="w-3.5 h-3.5" />
-              <span>Added</span>
-            </>
-          ) : (
-            <>
-              <ShoppingCart className="w-3.5 h-3.5 stroke-[1.8]" />
-              <span>Add to Cart</span>
-            </>
-          )}
-        </motion.button>
+        <div className="flex flex-col gap-2">
+          <div
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className="flex items-center justify-between gap-2"
+          >
+            <span className="text-[11px] font-medium text-cocoa/65">Qty</span>
+            <div className="inline-flex items-center rounded-full border border-blush bg-ivory px-1.5 py-0.5">
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                disabled={outOfStock || (!cartItem && selectedQty <= 1)}
+                onClick={handleDecrease}
+                className="p-1 text-espresso hover:bg-blush-soft rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <span className="px-2.5 text-xs font-semibold text-espresso tabular-nums select-none">
+                {displayQty}
+              </span>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                disabled={outOfStock || displayQty >= maxStock}
+                onClick={handleIncrease}
+                className="p-1 text-espresso hover:bg-blush-soft rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          <motion.button
+            whileTap={{ scale: outOfStock ? 1 : 0.98 }}
+            type="button"
+            disabled={outOfStock}
+            onClick={handleAddToCart}
+            className={`w-full py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-[11.5px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all duration-200 ${
+              outOfStock
+                ? "bg-blush-soft/50 text-cocoa/55 cursor-not-allowed"
+                : inCart
+                  ? "bg-espresso text-ivory"
+                  : "bg-blush-soft hover:bg-blush text-espresso"
+            }`}
+          >
+            {outOfStock ? (
+              <span>Out of Stock</span>
+            ) : inCart ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>Added</span>
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-3.5 h-3.5 stroke-[1.8]" />
+                <span>Add to Cart</span>
+              </>
+            )}
+          </motion.button>
+        </div>
       </div>
     </motion.div>
   );

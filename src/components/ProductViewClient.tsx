@@ -32,7 +32,7 @@ export function ProductViewClient({
   relatedProducts: DbProduct[];
 }) {
   const router = useRouter();
-  const { cart, addToCart, toggleWishlist, isWishlisted, recordViewed } = useStore();
+  const { cart, addToCart, updateQuantity, toggleWishlist, isWishlisted, recordViewed } = useStore();
   const [activeIndex, setActiveIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [zoomActive, setZoomActive] = useState(false);
@@ -40,7 +40,9 @@ export function ProductViewClient({
   const [popupOpen, setPopupOpen] = useState(false);
   const [liveQty, setLiveQty] = useState<number>(Math.max(0, product.quantity));
 
-  const inCart = cart.some((item) => item.product.productId === product.productId);
+  const cartItem = cart.find((item) => item.product.productId === product.productId);
+  const inCart = Boolean(cartItem);
+  const displayQty = cartItem ? cartItem.quantity : quantity;
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
 
@@ -113,9 +115,32 @@ export function ProductViewClient({
     }
   };
 
+  const handleDecreaseQty = () => {
+    if (cartItem) {
+      const next = cartItem.quantity - 1;
+      updateQuantity(product.productId, next);
+      if (next <= 0) setQuantity(1);
+    } else {
+      setQuantity((q) => Math.max(1, q - 1));
+    }
+  };
+
+  const handleIncreaseQty = () => {
+    if (liveQty <= 0) return;
+    if (cartItem) {
+      if (cartItem.quantity < liveQty) {
+        updateQuantity(product.productId, cartItem.quantity + 1);
+      }
+    } else {
+      setQuantity((q) => Math.min(liveQty, q + 1));
+    }
+  };
+
   const handleBuyNow = () => {
     if (liveQty <= 0) return;
-    addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
+    if (!cartItem) {
+      addToCart({ ...product, quantity: liveQty }, Math.min(quantity, liveQty), false);
+    }
     router.push("/checkout");
   };
 
@@ -312,20 +337,20 @@ export function ProductViewClient({
                 <div className="inline-flex items-center rounded-full border border-blush bg-white px-2 py-1.5 shadow-xs">
                   <button
                     type="button"
-                    disabled={liveQty <= 0 || quantity <= 1}
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    disabled={liveQty <= 0 || (!cartItem && displayQty <= 1)}
+                    onClick={handleDecreaseQty}
                     className="p-2 text-espresso hover:bg-blush-soft rounded-full disabled:opacity-40"
                     aria-label="Decrease quantity"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-10 text-center text-sm font-bold text-espresso">
-                    {quantity}
+                  <span className="w-10 text-center text-sm font-bold text-espresso tabular-nums">
+                    {displayQty}
                   </span>
                   <button
                     type="button"
-                    disabled={liveQty <= 0 || quantity >= liveQty}
-                    onClick={() => setQuantity((q) => Math.min(liveQty, q + 1))}
+                    disabled={liveQty <= 0 || displayQty >= liveQty}
+                    onClick={handleIncreaseQty}
                     className="p-2 text-espresso hover:bg-blush-soft rounded-full disabled:opacity-40"
                     aria-label="Increase quantity"
                   >
@@ -385,7 +410,7 @@ export function ProductViewClient({
               >
                 {liveQty <= 0
                   ? "Currently Out of Stock"
-                  : `Buy Now · ₹${(product.effectivePrice * quantity).toLocaleString("en-IN")}`}
+                  : `Buy Now · ₹${(product.effectivePrice * displayQty).toLocaleString("en-IN")}`}
               </motion.button>
             </div>
 
