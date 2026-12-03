@@ -12,7 +12,7 @@ export async function GET() {
   try {
     const pool = getPool();
     const [[addr]] = await pool.query<RowDataPacket[]>(
-      `SELECT a.address_1, a.address_2, a.city, a.postcode, a.zone_id, z.name as zone_name
+      `SELECT a.company, a.address_1, a.address_2, a.city, a.postcode, a.zone_id, a.custom_field, z.name as zone_name
        FROM oc_address a
        LEFT JOIN oc_zone z ON a.zone_id = z.zone_id
        WHERE a.customer_id = ?

@@ -19,6 +19,8 @@ export interface CheckoutCustomerInput {
   postcode: string;
   zoneId: number;
   zoneName: string;
+  company?: string;
+  gstNumber?: string;
   comment?: string;
   couponCode?: string;
 }
@@ -167,6 +169,14 @@ export async function createOpenCartOrder(params: {
     await conn.beginTransaction();
 
     const c = params.customer;
+    const companyName = String(c.company || "").trim().slice(0, 60);
+    const gstNumber = String(c.gstNumber || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 20);
+    const addressCustomField = JSON.stringify({ "2": gstNumber });
+
     const [orderRes] = await conn.query<ResultSetHeader>(
       `
       INSERT INTO oc_order (
@@ -185,12 +195,12 @@ export async function createOpenCartOrder(params: {
       ) VALUES (
         0, 'FA-2026-', 0, 'Fashion Alley', 'https://fashionalley.co.in/',
         ?, 1, ?, ?, ?, ?, '', '[]',
-        ?, ?, '', ?, ?,
+        ?, ?, ?, ?, ?,
         ?, ?, 'India', 99, ?, ?,
-        '', '[]', ?, ?,
-        ?, ?, '', ?, ?,
+        '', ?, ?, ?,
+        ?, ?, ?, ?, ?,
         ?, ?, 'India', 99, ?, ?,
-        '', '[]', ?, ?,
+        '', ?, ?, ?,
         ?, '', 0, ?, ?,
         ?, ?, 0, 0, 0, '',
         1, 1, 'INR', 1.00000000,
@@ -206,23 +216,27 @@ export async function createOpenCartOrder(params: {
 
         c.firstname.slice(0, 32),
         c.lastname.slice(0, 32),
+        companyName,
         c.address1.slice(0, 128),
         (c.address2 || "").slice(0, 128),
         c.city.slice(0, 128),
         c.postcode.slice(0, 10),
         c.zoneName.slice(0, 128),
         c.zoneId || 0,
+        addressCustomField,
         params.paymentMethod,
         params.paymentCode,
 
         c.firstname.slice(0, 32),
         c.lastname.slice(0, 32),
+        companyName,
         c.address1.slice(0, 128),
         (c.address2 || "").slice(0, 128),
         c.city.slice(0, 128),
         c.postcode.slice(0, 10),
         c.zoneName.slice(0, 128),
         c.zoneId || 0,
+        addressCustomField,
         totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
         totals.shippingCost === 0 ? "free.free" : "flat.flat",
 

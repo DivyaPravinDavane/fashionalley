@@ -2,7 +2,7 @@ import Link from "next/link";
 import { RowDataPacket } from "mysql2";
 import { Package, Lock, ArrowRight, Receipt } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
-import { getPool } from "@/lib/db";
+import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
 import { LogoutButton } from "@/components/LogoutButton";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,8 @@ export default async function OrdersPage() {
   const [orders] = await pool.query<RowDataPacket[]>(
     `
     SELECT o.order_id, o.total, o.date_added, o.payment_method, o.razorpay_payment_id,
-           o.shipping_city, o.shipping_zone, os.name as status_name
+           o.payment_company, o.payment_custom_field, o.shipping_address_1,
+           o.shipping_city, o.shipping_postcode, o.shipping_zone, os.name as status_name
     FROM oc_order o
     LEFT JOIN oc_order_status os ON o.order_status_id = os.order_status_id AND os.language_id = 1
     WHERE o.customer_id = ?
@@ -59,8 +60,11 @@ export default async function OrdersPage() {
   if (orderIds.length > 0) {
     const placeholders = orderIds.map(() => "?").join(",");
     const [opRows] = await pool.query<RowDataPacket[]>(
-      `SELECT order_id, product_id, name, model, quantity, price, total
-       FROM oc_order_product WHERE order_id IN (${placeholders})`,
+      `SELECT op.order_id, op.product_id, op.name, op.model, op.quantity, op.price, op.total,
+              p.image as product_image
+       FROM oc_order_product op
+       LEFT JOIN oc_product p ON op.product_id = p.product_id
+       WHERE op.order_id IN (${placeholders})`,
       orderIds
     );
     for (const r of opRows) {
@@ -119,14 +123,22 @@ export default async function OrdersPage() {
           {orders.map((ord) => {
             const oid = Number(ord.order_id);
             const items = productsByOrder.get(oid) || [];
+            let gstNo = "";
+            try {
+              const parsed = JSON.parse(String(ord.payment_custom_field || "{}"));
+              if (parsed && typeof parsed["2"] === "string") gstNo = parsed["2"].trim();
+            } catch {
+              // ignore non-JSON
+            }
+            const company = String(ord.payment_company || "").trim();
             return (
               <div
                 key={oid}
-                className="p-6 rounded-3xl bg-white/90 border border-blush/55 shadow-card space-y-4"
+                className="p-5 sm:p-6 rounded-3xl bg-white/90 border border-blush/55 shadow-card space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-blush/40 pb-4">
                   <div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       <span className="font-serif text-xl text-espresso">
                         Order #{oid}
                       </span>
@@ -140,8 +152,18 @@ export default async function OrdersPage() {
                         month: "short",
                         year: "numeric",
                       })}{" "}
-                      · {ord.payment_method} · {ord.shipping_city}, {ord.shipping_zone}
+                      · {ord.payment_method}
+                      {ord.shipping_city ? ` · ${ord.shipping_city}` : ""}
+                      {ord.shipping_zone ? `, ${ord.shipping_zone}` : ""}
+                      {ord.shipping_postcode ? ` - ${ord.shipping_postcode}` : ""}
                     </p>
+                    {(company || gstNo) && (
+                      <p className="text-[11px] text-cocoa/70 mt-1">
+                        {company ? `Company: ${company}` : ""}
+                        {company && gstNo ? " · " : ""}
+                        {gstNo ? `GST: ${gstNo}` : ""}
+                      </p>
+                    )}
                   </div>
                   <div className="sm:text-right">
                     <span className="text-lg font-bold text-espresso">
@@ -156,21 +178,39 @@ export default async function OrdersPage() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {items.map((it, i) => (
-                    <Link
-                      key={`${oid}-${i}`}
-                      href={`/product/${it.product_id}`}
-                      className="flex items-center justify-between p-3 rounded-xl bg-ivory border border-blush/45 hover:border-blush text-xs"
-                    >
-                      <div className="min-w-0 pr-3">
-                        <p className="font-medium text-espresso truncate">{it.name}</p>
-                        <p className="text-cocoa/60">Qty: {it.quantity}</p>
-                      </div>
-                      <span className="font-bold text-espresso shrink-0">
-                        ₹{Math.round(Number(it.total)).toLocaleString("en-IN")}
-                      </span>
-                    </Link>
-                  ))}
+                  {items.map((it, i) => {
+                    const imgSrc = resolveImageUrl(it.product_image);
+                    const itemName = decodeHtmlEntities(String(it.name || ""));
+                    return (
+                      <Link
+                        key={`${oid}-${i}`}
+                        href={`/product/${it.product_id}`}
+                        className="flex items-center gap-3 p-3 rounded-xl bg-ivory border border-blush/45 hover:border-blush text-xs transition-colors"
+                      >
+                        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg overflow-hidden bg-blush-soft shrink-0">
+                          <img
+                            src={imgSrc}
+                            alt={itemName}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-espresso line-clamp-2 leading-snug">
+                            {itemName}
+                          </p>
+                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-cocoa/65">
+                            <span>
+                              Qty: {it.quantity} × ₹{Math.round(Number(it.price || 0)).toLocaleString("en-IN")}
+                              {it.model ? ` · ${it.model}` : ""}
+                            </span>
+                            <span className="font-bold text-espresso text-xs shrink-0">
+                              ₹{Math.round(Number(it.total)).toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
                 </div>
               </div>
             );

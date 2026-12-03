@@ -52,6 +52,8 @@ interface AdminOrder {
   order_status_id: number;
   status_name: string;
   payment_method: string;
+  payment_company?: string;
+  gst_number?: string;
   date_added: string;
 }
 
@@ -705,6 +707,13 @@ export default function AdminDashboardPage() {
                       {o.firstname} {o.lastname}
                     </div>
                     <div className="text-[11px] text-cocoa/60">{o.email}</div>
+                    {(o.payment_company || o.gst_number) && (
+                      <div className="text-[10.5px] font-semibold text-espresso mt-0.5">
+                        {o.payment_company ? o.payment_company : ""}
+                        {o.payment_company && o.gst_number ? " · " : ""}
+                        {o.gst_number ? `GST: ${o.gst_number}` : ""}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-4">{o.payment_method}</td>
                   <td className="py-3 px-4 font-bold">

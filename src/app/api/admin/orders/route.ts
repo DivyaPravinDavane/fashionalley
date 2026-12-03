@@ -10,17 +10,30 @@ export async function GET() {
   const pool = getPool();
   const [orders] = await pool.query<RowDataPacket[]>(`
     SELECT o.order_id, o.firstname, o.lastname, o.email, o.telephone, o.total,
-           o.order_status_id, o.payment_method, o.razorpay_payment_id, o.date_added,
-           os.name as status_name
+           o.order_status_id, o.payment_method, o.razorpay_payment_id,
+           o.payment_company, o.payment_custom_field,
+           o.date_added, os.name as status_name
     FROM oc_order o
     LEFT JOIN oc_order_status os ON o.order_status_id = os.order_status_id AND os.language_id = 1
     ORDER BY o.order_id DESC
     LIMIT 35
   `);
+  const enrichedOrders = orders.map((o) => {
+    let gstNumber = "";
+    try {
+      const parsed = JSON.parse(String(o.payment_custom_field || "{}"));
+      if (parsed && typeof parsed["2"] === "string") {
+        gstNumber = parsed["2"].trim();
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+    return { ...o, gst_number: gstNumber };
+  });
   const [statuses] = await pool.query<RowDataPacket[]>(
     `SELECT order_status_id, name FROM oc_order_status WHERE language_id = 1 ORDER BY order_status_id`
   );
-  return NextResponse.json({ orders, statuses });
+  return NextResponse.json({ orders: enrichedOrders, statuses });
 }
 
 export async function PUT(req: Request) {

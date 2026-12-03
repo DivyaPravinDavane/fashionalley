@@ -69,6 +69,8 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
   const [city, setCity] = useState("");
   const [postcode, setPostcode] = useState("");
   const [zoneId, setZoneId] = useState<number>(zones[0]?.zoneId || 1475);
+  const [company, setCompany] = useState("");
+  const [gstNumber, setGstNumber] = useState("");
   const [comment, setComment] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
 
@@ -99,7 +101,18 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
           setAddress2((v) => v || d.address.address_2 || "");
           setCity((v) => v || d.address.city || "");
           setPostcode((v) => v || d.address.postcode || "");
+          if (d.address.company) setCompany((v) => v || d.address.company || "");
           if (d.address.zone_id) setZoneId(Number(d.address.zone_id));
+          if (d.address.custom_field) {
+            try {
+              const parsed = JSON.parse(String(d.address.custom_field));
+              if (parsed && typeof parsed["2"] === "string" && parsed["2"].trim()) {
+                setGstNumber((v) => v || parsed["2"].trim().toUpperCase());
+              }
+            } catch {
+              // ignore non-JSON custom_field
+            }
+          }
         }
       })
       .catch(() => {});
@@ -144,6 +157,8 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
       postcode,
       zoneId: Number(zoneId),
       zoneName: selectedZone?.name || "Delhi",
+      company: company.trim(),
+      gstNumber: gstNumber.trim(),
       comment,
       couponCode: appliedCoupon?.code || "",
     };
@@ -435,6 +450,27 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
                   onChange={(e) => setPostcode(e.target.value)}
                   placeholder="PIN Code *"
                   className="px-4 py-3 rounded-xl bg-ivory border border-blush text-sm text-espresso focus:outline-none focus:border-espresso"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="Company Name (Optional)"
+                  className="w-full px-3.5 sm:px-4 py-3 rounded-xl bg-ivory border border-blush text-xs sm:text-sm text-espresso focus:outline-none focus:border-espresso"
+                />
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={gstNumber}
+                  onChange={(e) =>
+                    setGstNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
+                  }
+                  placeholder="GST Number (Optional)"
+                  className="w-full px-3.5 sm:px-4 py-3 rounded-xl bg-ivory border border-blush text-xs sm:text-sm text-espresso focus:outline-none focus:border-espresso"
                 />
               </div>
 
