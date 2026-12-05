@@ -93,7 +93,7 @@ export function Footer({
             {/* Social Pills */}
             <div className="mt-6 flex items-center gap-2.5">
               <a
-                href="https://www.instagram.com/"
+                href="https://www.instagram.com/fashion_alley14/"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Instagram"
@@ -102,31 +102,22 @@ export function Footer({
                 <Instagram className="w-4 h-4" />
               </a>
               <a
-                href="https://www.pinterest.com/"
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Pinterest"
-                className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs text-xs font-serif font-bold"
-              >
-                P
-              </a>
-              <a
-                href="https://www.youtube.com/"
-                target="_blank"
-                rel="noreferrer"
-                aria-label="YouTube"
-                className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs"
-              >
-                <Youtube className="w-4 h-4" />
-              </a>
-              <a
-                href="https://www.facebook.com/"
+                href="https://www.facebook.com/FashionAlleyAccessories"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Facebook"
                 className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs"
               >
                 <Facebook className="w-4 h-4" />
+              </a>
+              <a
+                href="https://fashionalley.co.in/#"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="YouTube"
+                className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs"
+              >
+                <Youtube className="w-4 h-4" />
               </a>
             </div>
           </div>

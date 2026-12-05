@@ -42,7 +42,7 @@ export default async function RootLayout({
       </head>
       <body className="font-sans bg-ivory text-cocoa min-h-screen flex flex-col selection:bg-blush selection:text-espresso">
         <StoreProvider>
-          <Navbar categories={categories} />
+          <Navbar categories={categories} informationPages={informationPages} />
           <main className="flex-1">{children}</main>
           <Footer informationPages={informationPages} />
           <CartDrawer />

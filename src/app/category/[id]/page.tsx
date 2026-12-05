@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Instagram, Facebook, Youtube } from "lucide-react";
 import { getCategoryPageData } from "@/lib/catalog";
 import { DbProductCard } from "@/components/DbProductCard";
 import { CategoryControls } from "@/components/CategoryControls";
@@ -63,9 +63,40 @@ export default async function CategoryPage({
         <span className="text-espresso font-semibold">{category.name}</span>
       </nav>
 
-      <h1 className="font-serif text-2xl sm:text-3xl text-espresso mb-6">
-        {category.name}
-      </h1>
+      <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
+        <h1 className="font-serif text-2xl sm:text-3xl text-espresso">
+          {category.name}
+        </h1>
+        <div className="flex items-center gap-2">
+          <a
+            href="https://www.instagram.com/fashion_alley14/"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Instagram"
+            className="w-9 h-9 rounded-full bg-white/90 border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+          >
+            <Instagram className="w-4 h-4" />
+          </a>
+          <a
+            href="https://www.facebook.com/FashionAlleyAccessories"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Facebook"
+            className="w-9 h-9 rounded-full bg-white/90 border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+          >
+            <Facebook className="w-4 h-4" />
+          </a>
+          <a
+            href="https://fashionalley.co.in/#"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="YouTube"
+            className="w-9 h-9 rounded-full bg-white/90 border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+          >
+            <Youtube className="w-4 h-4" />
+          </a>
+        </div>
+      </div>
 
       {/* SubCategory Grid (shown when opened category has subcategories) */}
       {subcategories.length > 0 && (

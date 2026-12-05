@@ -17,44 +17,79 @@ import {
   Receipt,
   Home,
   LayoutGrid,
+  ChevronRight,
+  Instagram,
+  Facebook,
+  Youtube,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import type { DbCategory } from "@/lib/catalog";
+import type { DbCategory, DbInformationPage } from "@/lib/catalog";
 
-export function Navbar({ categories }: { categories: DbCategory[] }) {
+function resolveInfoHref(
+  pages: DbInformationPage[],
+  keyword: string,
+  fallbackId: number
+): string {
+  const match = pages.find((p) =>
+    p.title.toLowerCase().includes(keyword.toLowerCase())
+  );
+  return `/info/${match ? match.informationId : fallbackId}`;
+}
+
+export function Navbar({
+  categories,
+  informationPages = [],
+}: {
+  categories: DbCategory[];
+  informationPages?: DbInformationPage[];
+}) {
   const pathname = usePathname();
   const { cartCount, wishlist, user, logout, setIsCartOpen, setIsSearchOpen } =
     useStore();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [expandedCatId, setExpandedCatId] = useState<number | null>(null);
+
+  const policyLinks = [
+    { href: resolveInfoHref(informationPages, "about", 4), label: "About Us" },
+    { href: "/contact", label: "Contact Us" },
+    {
+      href: resolveInfoHref(informationPages, "terms", 5),
+      label: "Terms & Conditions",
+    },
+    {
+      href: resolveInfoHref(informationPages, "privacy", 8),
+      label: "Privacy Policy",
+    },
+    {
+      href: resolveInfoHref(informationPages, "return", 7),
+      label: "Return Policy",
+    },
+    {
+      href: resolveInfoHref(informationPages, "shipping", 3),
+      label: "Shipping Policy",
+    },
+  ];
 
   return (
     <>
       <header className="sticky top-0 z-50 w-full bg-ivory/95 backdrop-blur-md border-b border-blush/55 shadow-xs">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-10 h-14 sm:h-16 lg:h-[74px] grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4 lg:gap-8">
-          {/* Left: Desktop Navigation / Mobile App Hamburger */}
-          <div className="flex items-center min-w-0">
+          {/* Left: Hamburger Menu + Desktop Navigation (Categories first) */}
+          <div className="flex items-center gap-2 lg:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden w-9 h-9 flex items-center justify-center text-espresso hover:bg-blush-soft rounded-full transition-colors"
+              className="w-9 h-9 shrink-0 flex items-center justify-center text-espresso hover:bg-blush-soft rounded-full transition-colors"
             >
               <Menu className="w-5 h-5 stroke-[1.8]" />
             </button>
 
-            <nav className="hidden lg:flex items-center gap-5 xl:gap-7 text-[13px] font-medium text-cocoa whitespace-nowrap">
-              <Link
-                href="/"
-                className={`py-2 transition-colors hover:text-espresso ${
-                  pathname === "/" ? "text-espresso font-semibold" : "text-cocoa/85"
-                }`}
-              >
-                Home
-              </Link>
-
-              {/* Live Categories Dropdown */}
+            <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-[13px] font-medium text-cocoa whitespace-nowrap">
+              {/* Live Categories Dropdown (First) */}
               <div
                 className="relative"
                 onMouseEnter={() => setMenuOpen(true)}
@@ -121,6 +156,15 @@ export function Navbar({ categories }: { categories: DbCategory[] }) {
               </div>
 
               <Link
+                href="/"
+                className={`py-2 transition-colors hover:text-espresso ${
+                  pathname === "/" ? "text-espresso font-semibold" : "text-cocoa/85"
+                }`}
+              >
+                Home
+              </Link>
+
+              <Link
                 href="/orders"
                 className={`py-2 transition-colors hover:text-espresso ${
                   pathname === "/orders" ? "text-espresso font-semibold" : "text-cocoa/85"
@@ -129,14 +173,50 @@ export function Navbar({ categories }: { categories: DbCategory[] }) {
                 My Orders
               </Link>
 
-              <Link
-                href="/info/4"
-                className={`py-2 transition-colors hover:text-espresso ${
-                  pathname.startsWith("/info") ? "text-espresso font-semibold" : "text-cocoa/85"
-                }`}
+              {/* Policies & Info Dropdown */}
+              <div
+                className="relative"
+                onMouseEnter={() => setInfoOpen(true)}
+                onMouseLeave={() => setInfoOpen(false)}
               >
-                About Us
-              </Link>
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen((v) => !v)}
+                  className={`flex items-center gap-1 py-2 transition-colors hover:text-espresso ${
+                    pathname.startsWith("/info") || pathname === "/contact"
+                      ? "text-espresso font-semibold"
+                      : "text-cocoa/85"
+                  }`}
+                >
+                  <span>Info</span>
+                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                </button>
+
+                <AnimatePresence>
+                  {infoOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      transition={{ duration: 0.16 }}
+                      className="absolute left-0 top-full pt-2 w-52 z-50"
+                    >
+                      <div className="bg-ivory rounded-2xl shadow-luxe border border-blush/60 p-2 text-xs whitespace-normal">
+                        {policyLinks.map((item) => (
+                          <Link
+                            key={item.label}
+                            href={item.href}
+                            onClick={() => setInfoOpen(false)}
+                            className="block px-3 py-2 rounded-xl hover:bg-blush-soft text-espresso font-medium transition-colors"
+                          >
+                            {item.label}
+                          </Link>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </nav>
           </div>
 
@@ -295,7 +375,7 @@ export function Navbar({ categories }: { categories: DbCategory[] }) {
         </div>
       </header>
 
-      {/* Responsive Slide-Over Drawer (kept outside sticky/blur header so fixed spans full viewport) */}
+      {/* Left Slide-Over Drawer (kept outside sticky/blur header so fixed spans full viewport) */}
       <AnimatePresence>
         {mobileMenuOpen && (
           <>
@@ -304,19 +384,19 @@ export function Navbar({ categories }: { categories: DbCategory[] }) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
-              className="fixed inset-0 bg-espresso/35 backdrop-blur-xs z-[60] lg:hidden"
+              className="fixed inset-0 bg-espresso/35 backdrop-blur-xs z-[60]"
             />
             <motion.aside
               initial={{ x: "-100%" }}
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ type: "spring", damping: 28, stiffness: 280 }}
-              className="fixed inset-y-0 left-0 w-[82%] max-w-xs bg-ivory z-[60] shadow-luxe p-6 pb-24 flex flex-col justify-between lg:hidden overflow-y-auto"
+              className="fixed inset-y-0 left-0 w-[84%] max-w-xs bg-ivory z-[60] shadow-luxe p-6 pb-24 lg:pb-8 flex flex-col justify-between overflow-y-auto"
             >
               <div>
                 <div className="flex items-center justify-between pb-4 border-b border-blush">
                   <span className="font-serif text-base tracking-[0.14em] uppercase text-espresso">
-                    Menu &amp; Categories
+                    Categories &amp; Menu
                   </span>
                   <button
                     type="button"
@@ -328,59 +408,176 @@ export function Navbar({ categories }: { categories: DbCategory[] }) {
                   </button>
                 </div>
 
-                <div className="mt-5 space-y-1">
-                  {[
-                    { href: "/", label: "Home" },
-                    { href: "/search", label: "Search Catalog" },
-                    { href: "/cart", label: "Shopping Cart" },
-                    { href: "/checkout", label: "Express Checkout" },
-                    { href: "/orders", label: "My Orders" },
-                    { href: "/transactions", label: "My Transactions" },
-                    { href: "/account", label: "Profile & Address" },
-                    {
-                      href: user ? "/orders" : "/login",
-                      label: user ? `Hi, ${user.firstname}` : "Login / Register",
-                    },
-                  ].map((item) => (
-                    <Link
-                      key={item.href + item.label}
-                      href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="block py-2 px-3 rounded-xl text-sm font-medium text-cocoa hover:bg-blush-soft/70"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        logout();
-                        setMobileMenuOpen(false);
-                      }}
-                      className="w-full flex items-center gap-2 py-2 px-3 rounded-xl text-sm font-semibold text-espresso hover:bg-blush-soft/70 text-left"
-                    >
-                      <LogOut className="w-4 h-4" />
-                      <span>Log Out</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-6 pt-5 border-t border-blush/60">
+                {/* 1. Category Menu First */}
+                <div className="mt-5">
                   <p className="text-[11px] uppercase tracking-widest text-cocoa/55 font-semibold mb-3">
                     Categories
                   </p>
                   <div className="space-y-2">
-                    {categories.map((cat) => (
+                    {categories.map((cat) => {
+                      const hasSubs = Boolean(
+                        cat.subcategories && cat.subcategories.length > 0
+                      );
+                      const isExpanded = expandedCatId === cat.categoryId;
+                      return (
+                        <div key={cat.categoryId} className="rounded-xl bg-blush-soft/60 overflow-hidden">
+                          <div className="flex items-center justify-between">
+                            <Link
+                              href={`/category/${cat.categoryId}`}
+                              onClick={() => setMobileMenuOpen(false)}
+                              className="flex-1 flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-espresso hover:bg-blush/50 transition-colors min-w-0"
+                            >
+                              <img
+                                src={cat.image}
+                                alt={cat.name}
+                                className="w-6 h-6 rounded-md object-cover bg-white shrink-0"
+                              />
+                              <span className="truncate">
+                                {cat.name}{" "}
+                                <span className="font-normal text-cocoa/60">
+                                  ({cat.productCount})
+                                </span>
+                              </span>
+                            </Link>
+                            {hasSubs && (
+                              <button
+                                type="button"
+                                aria-label={`Toggle ${cat.name} subcategories`}
+                                onClick={() =>
+                                  setExpandedCatId((prev) =>
+                                    prev === cat.categoryId ? null : cat.categoryId
+                                  )
+                                }
+                                className="p-2.5 text-espresso/75 hover:text-espresso hover:bg-blush/50 transition-colors"
+                              >
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 transition-transform ${
+                                    isExpanded ? "rotate-90" : ""
+                                  }`}
+                                />
+                              </button>
+                            )}
+                          </div>
+
+                          {hasSubs && isExpanded && (
+                            <div className="px-3 pb-2.5 pt-1 space-y-1 border-t border-blush/50 bg-white/55">
+                              {cat.subcategories!.map((sub) => (
+                                <Link
+                                  key={sub.categoryId}
+                                  href={`/category/${sub.categoryId}`}
+                                  onClick={() => setMobileMenuOpen(false)}
+                                  className="block py-1.5 px-2 rounded-lg text-[11.5px] text-cocoa hover:text-espresso hover:bg-blush-soft/70 transition-colors truncate"
+                                >
+                                  {sub.name}{" "}
+                                  <span className="text-cocoa/50">
+                                    ({sub.productCount})
+                                  </span>
+                                </Link>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Other Menu */}
+                <div className="mt-6 pt-5 border-t border-blush/60">
+                  <p className="text-[11px] uppercase tracking-widest text-cocoa/55 font-semibold mb-2.5">
+                    Menu
+                  </p>
+                  <div className="space-y-1">
+                    {[
+                      { href: "/", label: "Home" },
+                      { href: "/search", label: "Search Catalog" },
+                      { href: "/cart", label: "Shopping Cart" },
+                      { href: "/checkout", label: "Express Checkout" },
+                      { href: "/orders", label: "My Orders" },
+                      { href: "/transactions", label: "My Transactions" },
+                      { href: "/account", label: "Profile & Address" },
+                      {
+                        href: user ? "/orders" : "/login",
+                        label: user ? `Hi, ${user.firstname}` : "Login / Register",
+                      },
+                    ].map((item) => (
                       <Link
-                        key={cat.categoryId}
-                        href={`/category/${cat.categoryId}`}
+                        key={item.href + item.label}
+                        href={item.href}
                         onClick={() => setMobileMenuOpen(false)}
-                        className="block px-3 py-2 rounded-lg bg-blush-soft/60 text-xs font-medium text-espresso"
+                        className="block py-2 px-3 rounded-xl text-sm font-medium text-cocoa hover:bg-blush-soft/70"
                       >
-                        {cat.name} ({cat.productCount})
+                        {item.label}
                       </Link>
                     ))}
+                    {user && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          logout();
+                          setMobileMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2 py-2 px-3 rounded-xl text-sm font-semibold text-espresso hover:bg-blush-soft/70 text-left"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        <span>Log Out</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Information & Policies */}
+                <div className="mt-6 pt-5 border-t border-blush/60">
+                  <p className="text-[11px] uppercase tracking-widest text-cocoa/55 font-semibold mb-2.5">
+                    Information &amp; Policies
+                  </p>
+                  <div className="space-y-1">
+                    {policyLinks.map((item) => (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="block py-2 px-3 rounded-xl text-sm font-medium text-cocoa hover:bg-blush-soft/70"
+                      >
+                        {item.label}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 4. Social Links */}
+                <div className="mt-6 pt-5 border-t border-blush/60">
+                  <p className="text-[11px] uppercase tracking-widest text-cocoa/55 font-semibold mb-3">
+                    Follow Us
+                  </p>
+                  <div className="flex items-center gap-2.5">
+                    <a
+                      href="https://www.instagram.com/fashion_alley14/"
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Instagram"
+                      className="w-9 h-9 rounded-full bg-white border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+                    >
+                      <Instagram className="w-4 h-4" />
+                    </a>
+                    <a
+                      href="https://www.facebook.com/FashionAlleyAccessories"
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Facebook"
+                      className="w-9 h-9 rounded-full bg-white border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+                    >
+                      <Facebook className="w-4 h-4" />
+                    </a>
+                    <a
+                      href="https://fashionalley.co.in/#"
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="YouTube"
+                      className="w-9 h-9 rounded-full bg-white border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
+                    >
+                      <Youtube className="w-4 h-4" />
+                    </a>
                   </div>
                 </div>
               </div>
