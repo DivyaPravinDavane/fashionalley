@@ -138,7 +138,7 @@ export function HomeSectionsClient({
         >
           <div className="absolute inset-0">
             <img
-              src="/images/banner-story.jpg"
+              src="/images/banner-story.jpg?v=2"
               alt="Your style. Your story. Fashion Alley Gift Collection"
               className="w-full h-full object-cover object-right opacity-90"
             />
@@ -234,8 +234,8 @@ export function HomeSectionsClient({
             className="group relative rounded-3xl overflow-hidden bg-blush-soft border border-blush/60 shadow-card min-h-[240px] flex items-center"
           >
             <img
-              src="/images/banner-antitarnish.jpg"
-              alt="Women's Collection"
+              src="/images/banner-antitarnish.jpg?v=2"
+              alt="Women's Hair & Style Edit"
               className="absolute inset-0 w-full h-full object-cover object-left transition-transform duration-700 group-hover:scale-105"
             />
             <div className="absolute inset-0 bg-gradient-to-l from-[#F7E5E1] via-[#F7E5E1]/90 to-transparent" />
@@ -266,8 +266,8 @@ export function HomeSectionsClient({
             className="group relative rounded-3xl overflow-hidden bg-blush-soft border border-blush/60 shadow-card min-h-[240px] flex items-center"
           >
             <img
-              src="/images/banner-gifting.jpg"
-              alt="Gifting Corner"
+              src="/images/banner-gifting.jpg?v=2"
+              alt="Fashion Alley Gifting & Kids Combos"
               className="absolute inset-0 w-full h-full object-cover object-left transition-transform duration-700 group-hover:scale-105"
             />
             <div className="absolute inset-0 bg-gradient-to-l from-[#F7E5E1] via-[#F7E5E1]/90 to-transparent" />

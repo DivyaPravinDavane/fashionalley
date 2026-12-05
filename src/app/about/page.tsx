@@ -67,7 +67,7 @@ export default function AboutPage() {
 
           <div className="rounded-3xl overflow-hidden border-4 border-white shadow-luxe aspect-[4/3] bg-blush-soft">
             <img
-              src="/images/banner-story.jpg"
+              src="/images/banner-story.jpg?v=2"
               alt="Fashion Alley keepsake gift box and jewellery collection"
               className="w-full h-full object-cover"
             />

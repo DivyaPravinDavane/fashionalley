@@ -17,6 +17,7 @@ interface HeroSlide {
   secondaryLabel: string;
   secondaryHref: string;
   archImage: string;
+  archPosition: string;
 }
 
 const SLIDES: HeroSlide[] = [
@@ -31,7 +32,8 @@ const SLIDES: HeroSlide[] = [
     ctaHref: "/search",
     secondaryLabel: "EXPLORE WOMEN",
     secondaryHref: "/category/78",
-    archImage: "/images/hero-model-real.jpg",
+    archImage: "/images/hero-model-real.jpg?v=2",
+    archPosition: "object-[50%_20%]",
   },
   {
     id: "effortless-grace",
@@ -44,7 +46,8 @@ const SLIDES: HeroSlide[] = [
     ctaHref: "/category/66",
     secondaryLabel: "PREMIUM EDIT",
     secondaryHref: "/category/111",
-    archImage: "/images/hero-antitarnish.jpg",
+    archImage: "/images/hero-antitarnish.jpg?v=2",
+    archPosition: "object-[50%_62%]",
   },
   {
     id: "gifting-edit",
@@ -57,7 +60,8 @@ const SLIDES: HeroSlide[] = [
     ctaHref: "/category/110",
     secondaryLabel: "SHOP KIDS",
     secondaryHref: "/category/77",
-    archImage: "/images/banner-story.jpg",
+    archImage: "/images/banner-story.jpg?v=2",
+    archPosition: "object-[74%_50%]",
   },
 ];
 
@@ -175,7 +179,7 @@ export function HomeHeroClient({
                 <img
                   src={current.archImage}
                   alt={current.titleLine1}
-                  className="w-full h-full object-cover object-right"
+                  className={`w-full h-full object-cover ${current.archPosition}`}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-espresso/20 via-transparent to-transparent" />
               </motion.div>
