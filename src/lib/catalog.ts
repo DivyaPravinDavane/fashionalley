@@ -32,6 +32,13 @@ export interface DbBannerSlide {
   url: string;
 }
 
+export interface DbFeaturedModule {
+  moduleId: number;
+  name: string;
+  limit: number;
+  products: DbProduct[];
+}
+
 export interface DbInformationPage {
   informationId: number;
   title: string;
@@ -157,8 +164,12 @@ export async function getHomeBanners(): Promise<DbBannerSlide[]> {
   }));
 }
 
-export async function getLatestProducts(limit = 12): Promise<DbProduct[]> {
+export async function getLatestProducts(
+  limit = 12,
+  options: { inStockOnly?: boolean } = {}
+): Promise<DbProduct[]> {
   const pool = getPool();
+  const stockClause = options.inStockOnly ? "AND p.quantity > 0" : "";
   const [rows] = await pool.query<RowDataPacket[]>(
     `
     SELECT
@@ -173,13 +184,164 @@ export async function getLatestProducts(limit = 12): Promise<DbProduct[]> {
       ) AS special_price
     FROM oc_product p
     JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.status = 1 AND p.price > 0 AND p.image != ''
+    WHERE p.status = 1 ${stockClause} AND p.price > 0
     ORDER BY p.product_id DESC
     LIMIT ?
     `,
     [limit]
   );
   return rows.map(mapProductRow);
+}
+
+export async function getFeaturedModules(
+  moduleIds: number[] = [28, 424]
+): Promise<DbFeaturedModule[]> {
+  const pool = getPool();
+  const cleanIds = moduleIds.filter((id) => Number.isInteger(id) && id > 0);
+  const idPlaceholders = cleanIds.map(() => "?").join(", ");
+
+  const whereClause =
+    cleanIds.length > 0
+      ? `module_id IN (${idPlaceholders}) OR code = 'featured'`
+      : `code = 'featured'`;
+
+  const [modRows] = await pool.query<RowDataPacket[]>(
+    `
+    SELECT module_id, name, code, setting
+    FROM oc_module
+    WHERE ${whereClause}
+    ORDER BY module_id ASC
+    `,
+    cleanIds
+  );
+
+  // Prioritize explicit moduleIds order (e.g. 28, then 424), followed by any additional featured modules
+  const priorityMap = new Map<number, number>();
+  cleanIds.forEach((id, idx) => priorityMap.set(id, idx));
+  modRows.sort((a, b) => {
+    const idA = Number(a.module_id);
+    const idB = Number(b.module_id);
+    const pA = priorityMap.has(idA) ? priorityMap.get(idA)! : Number.MAX_SAFE_INTEGER;
+    const pB = priorityMap.has(idB) ? priorityMap.get(idB)! : Number.MAX_SAFE_INTEGER;
+    if (pA !== pB) return pA - pB;
+    return idA - idB;
+  });
+
+  interface ParsedFeatured {
+    moduleId: number;
+    name: string;
+    limit: number;
+    productIds: number[];
+  }
+
+  const parsedModules: ParsedFeatured[] = [];
+  const allProductIds = new Set<number>();
+
+  for (const row of modRows) {
+    let setting: Record<string, unknown> = {};
+    try {
+      const raw = String(row.setting || "").trim();
+      if (raw) setting = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+
+    // Respect OpenCart module enabled/disabled toggle
+    if (setting.status !== undefined && String(setting.status) !== "1") {
+      continue;
+    }
+
+    const rawProducts = setting.product;
+    let rawList: unknown[] = [];
+    if (Array.isArray(rawProducts)) {
+      rawList = rawProducts;
+    } else if (typeof rawProducts === "string" && rawProducts.trim()) {
+      rawList = rawProducts.split(",");
+    }
+
+    const productIds: number[] = [];
+    const seen = new Set<number>();
+    for (const item of rawList) {
+      const pid = Number(item);
+      if (Number.isInteger(pid) && pid > 0 && !seen.has(pid)) {
+        seen.add(pid);
+        productIds.push(pid);
+        allProductIds.add(pid);
+      }
+    }
+
+    if (productIds.length === 0) continue;
+
+    const rawName = decodeHtmlEntities(
+      String(setting.name || row.name || "")
+    ).trim();
+    const displayName =
+      !rawName || rawName.toLowerCase() === "home page"
+        ? "Featured Products"
+        : rawName;
+
+    const limit = Math.max(0, Number(setting.limit || 0));
+
+    parsedModules.push({
+      moduleId: Number(row.module_id),
+      name: displayName,
+      limit,
+      productIds,
+    });
+  }
+
+  if (parsedModules.length === 0 || allProductIds.size === 0) {
+    return [];
+  }
+
+  const uniqueIds = Array.from(allProductIds);
+  const prodPlaceholders = uniqueIds.map(() => "?").join(", ");
+
+  const [prodRows] = await pool.query<RowDataPacket[]>(
+    `
+    SELECT
+      p.product_id, p.model, p.image, p.price, p.quantity,
+      pd.name, pd.description,
+      (
+        SELECT ps.price FROM oc_product_special ps
+        WHERE ps.product_id = p.product_id
+          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+      ) AS special_price
+    FROM oc_product p
+    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+    WHERE p.product_id IN (${prodPlaceholders})
+      AND p.status = 1
+      AND p.price > 0
+    `,
+    uniqueIds
+  );
+
+  const productMap = new Map<number, DbProduct>();
+  for (const r of prodRows) {
+    const mapped = mapProductRow(r);
+    productMap.set(mapped.productId, mapped);
+  }
+
+  const result: DbFeaturedModule[] = [];
+  for (const mod of parsedModules) {
+    const resolved = mod.productIds
+      .map((id) => productMap.get(id))
+      .filter((p): p is DbProduct => Boolean(p));
+
+    const products = mod.limit > 0 ? resolved.slice(0, mod.limit) : resolved;
+    if (products.length > 0) {
+      result.push({
+        moduleId: mod.moduleId,
+        name: mod.name,
+        limit: mod.limit,
+        products,
+      });
+    }
+  }
+
+  return result;
 }
 
 export async function getPopularProducts(limit = 10): Promise<DbProduct[]> {

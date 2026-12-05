@@ -7,6 +7,10 @@ const nextConfig = {
     cpus: 1,
     workerThreads: false,
     serverComponentsExternalPackages: ["mysql2"],
+    staleTimes: {
+      dynamic: 0,
+      static: 0,
+    },
   },
   webpack: (config) => {
     config.cache = false;

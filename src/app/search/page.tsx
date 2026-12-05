@@ -4,6 +4,7 @@ import { searchProducts } from "@/lib/catalog";
 import { DbProductCard } from "@/components/DbProductCard";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function SearchPage({
   searchParams,

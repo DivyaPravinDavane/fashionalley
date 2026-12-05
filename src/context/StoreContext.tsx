@@ -221,7 +221,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     refreshUser();
 
-    fetch("/api/cart/shipping")
+    fetch("/api/cart/shipping", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         if (d.shipping) setShippingConfig(d.shipping);
@@ -229,10 +229,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .catch(() => { });
   }, [refreshUser]);
 
+  const lastCatalogRefreshRef = useRef(0);
+
   useEffect(() => {
     const syncOnFocus = () => {
       if (document.visibilityState === "visible") {
         void loadDbCart();
+        const isCatalogRoute =
+          pathname === "/" ||
+          pathname.startsWith("/category/") ||
+          pathname.startsWith("/product/") ||
+          pathname.startsWith("/search") ||
+          pathname.startsWith("/info/");
+        const now = Date.now();
+        if (isCatalogRoute && now - lastCatalogRefreshRef.current > 3000) {
+          lastCatalogRefreshRef.current = now;
+          router.refresh();
+        }
       }
     };
     window.addEventListener("focus", syncOnFocus);
@@ -241,7 +254,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", syncOnFocus);
       document.removeEventListener("visibilitychange", syncOnFocus);
     };
-  }, [loadDbCart]);
+  }, [loadDbCart, pathname, router]);
 
   useEffect(() => {
     if (isCartOpen) {

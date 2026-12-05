@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
-import type { DbCategory, DbProduct } from "@/lib/catalog";
+import type { DbCategory, DbFeaturedModule, DbProduct } from "@/lib/catalog";
 import { DbProductCard } from "@/components/DbProductCard";
 import { ProductCarouselRow, LastViewedCarousel } from "@/components/LastViewedCarousel";
 import { NewsletterSection } from "@/components/NewsletterSection";
@@ -44,11 +44,13 @@ export function HomeSectionsClient({
   subcategories,
   popularProducts,
   latestProducts,
+  featuredModules = [],
 }: {
   categories: DbCategory[];
   subcategories: DbCategory[];
   popularProducts: DbProduct[];
   latestProducts: DbProduct[];
+  featuredModules?: DbFeaturedModule[];
 }) {
   return (
     <div className="w-full">
@@ -92,16 +94,38 @@ export function HomeSectionsClient({
         </div>
       </section>
 
-      {/* 2. Latest Arrivals 4-Column Product Grid */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10">
-        <SectionTitle eyebrow="JUST LANDED" title="Trending Pieces" />
+      {/* 2. New Arrivals (In-Stock Only) 4-Column Product Grid */}
+      {latestProducts.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10">
+          <SectionTitle eyebrow="JUST LANDED" title="New Arrivals" />
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-          {latestProducts.slice(0, 8).map((product, idx) => (
-            <DbProductCard key={product.productId} product={product} index={idx} />
-          ))}
-        </div>
-      </section>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {latestProducts.slice(0, 8).map((product, idx) => (
+              <DbProductCard key={product.productId} product={product} index={idx} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 2b. Dynamic OpenCart Featured Modules (e.g. module_id 28, 424) */}
+      {featuredModules.map((mod) => (
+        <section
+          key={mod.moduleId}
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10"
+        >
+          <SectionTitle eyebrow="FEATURED SELECTION" title={mod.name} />
+
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            {mod.products.map((product, idx) => (
+              <DbProductCard
+                key={`${mod.moduleId}-${product.productId}`}
+                product={product}
+                index={idx}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
 
       {/* 3. Luxury Editorial Ribbon Banner */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6">
