@@ -2,8 +2,14 @@ import Link from "next/link";
 import { RowDataPacket } from "mysql2";
 import { Package, Lock, ArrowRight, Receipt } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
-import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
+import {
+  getPool,
+  resolveImageUrl,
+  decodeHtmlEntities,
+  getThemeImageSizes,
+} from "@/lib/db";
 import { LogoutButton } from "@/components/LogoutButton";
+import { OcImage } from "@/components/OcImage";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +47,7 @@ export default async function OrdersPage() {
   }
 
   const pool = getPool();
+  const sizes = await getThemeImageSizes();
   const [orders] = await pool.query<RowDataPacket[]>(
     `
     SELECT o.order_id, o.total, o.date_added, o.payment_method, o.razorpay_payment_id,
@@ -179,7 +186,7 @@ export default async function OrdersPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {items.map((it, i) => {
-                    const imgSrc = resolveImageUrl(it.product_image);
+                    const imgSrc = resolveImageUrl(it.product_image, undefined, sizes.cart);
                     const itemName = decodeHtmlEntities(String(it.name || ""));
                     return (
                       <Link
@@ -188,7 +195,7 @@ export default async function OrdersPage() {
                         className="flex items-center gap-3 p-3 rounded-xl bg-ivory border border-blush/45 hover:border-blush text-xs transition-colors"
                       >
                         <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg overflow-hidden bg-blush-soft shrink-0">
-                          <img
+                          <OcImage
                             src={imgSrc}
                             alt={itemName}
                             className="w-full h-full object-cover"

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ArrowRight } from "lucide-react";
 import type { DbProduct } from "@/lib/catalog";
+import { handleOcImageError } from "@/lib/ocImage";
 
 interface HeroSlide {
   id: string;
@@ -199,6 +200,7 @@ export function HomeHeroClient({
                   <img
                     src={cardA.image}
                     alt={cardA.name}
+                    onError={handleOcImageError}
                     className="w-12 h-12 rounded-xl object-cover bg-blush-soft shrink-0"
                   />
                   <div className="min-w-0">
@@ -227,6 +229,7 @@ export function HomeHeroClient({
                   <img
                     src={cardB.image}
                     alt={cardB.name}
+                    onError={handleOcImageError}
                     className="w-12 h-12 rounded-xl object-cover bg-blush-soft shrink-0"
                   />
                   <div className="min-w-0">

@@ -18,7 +18,7 @@ export default function WishlistPage() {
       return;
     }
     setLoading(true);
-    fetch(`/api/products?ids=${wishlist.join(",")}`)
+    fetch(`/api/products?ids=${wishlist.join(",")}&context=wishlist`)
       .then((r) => r.json())
       .then((d) => setProducts(d.products || []))
       .catch(() => setProducts([]))

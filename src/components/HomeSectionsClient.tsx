@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import type { DbCategory, DbFeaturedModule, DbProduct } from "@/lib/catalog";
+import { handleOcImageError } from "@/lib/ocImage";
 import { DbProductCard } from "@/components/DbProductCard";
 import { ProductCarouselRow, LastViewedCarousel } from "@/components/LastViewedCarousel";
 import { NewsletterSection } from "@/components/NewsletterSection";
@@ -77,6 +78,7 @@ export function HomeSectionsClient({
                     src={cat.image}
                     alt={cat.name}
                     loading="lazy"
+                    onError={handleOcImageError}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </div>
@@ -207,6 +209,7 @@ export function HomeSectionsClient({
                         src={sub.image}
                         alt={sub.name}
                         loading="lazy"
+                        onError={handleOcImageError}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                     </div>

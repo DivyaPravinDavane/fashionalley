@@ -4,6 +4,7 @@ import { ChevronRight, Instagram, Facebook, Youtube } from "lucide-react";
 import { getCategoryPageData } from "@/lib/catalog";
 import { DbProductCard } from "@/components/DbProductCard";
 import { CategoryControls } from "@/components/CategoryControls";
+import { OcImage } from "@/components/OcImage";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -112,7 +113,7 @@ export default async function CategoryPage({
                 className="group rounded-2xl bg-white/85 p-2.5 border border-blush/45 shadow-xs hover:shadow-soft transition-all text-center"
               >
                 <div className="aspect-square rounded-xl overflow-hidden bg-blush-soft mb-2">
-                  <img
+                  <OcImage
                     src={sub.image}
                     alt={sub.name}
                     loading="lazy"

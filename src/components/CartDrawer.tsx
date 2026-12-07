@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Trash2, ShoppingBag, ArrowRight, Truck } from "lucide-react";
+import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
 
 export function CartDrawer() {
@@ -116,6 +117,7 @@ export function CartDrawer() {
                       <img
                         src={product.image}
                         alt={product.name}
+                        onError={handleOcImageError}
                         className="w-full h-full object-cover"
                       />
                     </Link>

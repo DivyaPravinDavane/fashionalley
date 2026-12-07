@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Heart, ShoppingCart, Check, Minus, Plus } from "lucide-react";
 import type { DbProduct } from "@/lib/catalog";
+import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
 
 function formatINR(amount: number): string {
@@ -131,6 +132,7 @@ export function DbProductCard({
             src={product.image}
             alt={product.name}
             loading="lazy"
+            onError={handleOcImageError}
             className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         </Link>

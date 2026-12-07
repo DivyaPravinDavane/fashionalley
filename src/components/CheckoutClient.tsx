@@ -5,6 +5,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { CheckCircle2, Lock, ShoppingBag, CreditCard, Truck, Loader2 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { handleOcImageError } from "@/lib/ocImage";
 import type { IndiaZone } from "@/lib/catalog";
 
 declare global {
@@ -542,6 +543,7 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
                       <img
                         src={product.image}
                         alt={product.name}
+                        onError={handleOcImageError}
                         className="w-12 h-12 rounded-lg object-cover bg-blush-soft shrink-0"
                       />
                       <div className="min-w-0">

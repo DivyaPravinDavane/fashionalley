@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { RowDataPacket, ResultSetHeader } from "mysql2";
-import { getPool, decodeHtmlEntities, resolveImageUrl } from "@/lib/db";
+import {
+  getPool,
+  decodeHtmlEntities,
+  resolveImageUrl,
+  getThemeImageSizes,
+} from "@/lib/db";
 import { getAdminUser } from "@/lib/auth";
 
 export async function GET(req: Request) {
@@ -14,19 +19,22 @@ export async function GET(req: Request) {
   const where = q ? "WHERE (pd.name LIKE ? OR p.model LIKE ?)" : "";
   const params = q ? [`%${q}%`, `%${q}%`] : [];
 
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT p.product_id, p.model, p.image, p.price, p.quantity, p.status,
-           pd.name, pd.description,
-           (SELECT p2c.category_id FROM oc_product_to_category p2c WHERE p2c.product_id = p.product_id LIMIT 1) as category_id
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    ${where}
-    ORDER BY p.product_id DESC
-    LIMIT 40
-    `,
-    params
-  );
+  const [sizes, [rows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT p.product_id, p.model, p.image, p.price, p.quantity, p.status,
+             pd.name, pd.description,
+             (SELECT p2c.category_id FROM oc_product_to_category p2c WHERE p2c.product_id = p.product_id LIMIT 1) as category_id
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      ${where}
+      ORDER BY p.product_id DESC
+      LIMIT 40
+      `,
+      params
+    ),
+  ]);
 
   return NextResponse.json({
     products: rows.map((r) => ({
@@ -34,7 +42,7 @@ export async function GET(req: Request) {
       name: decodeHtmlEntities(String(r.name || "")),
       model: decodeHtmlEntities(String(r.model || "")),
       image: String(r.image || ""),
-      previewUrl: resolveImageUrl(r.image),
+      previewUrl: resolveImageUrl(r.image, undefined, sizes.thumb),
       price: Number(r.price || 0),
       quantity: Number(r.quantity || 0),
       status: Number(r.status || 0),

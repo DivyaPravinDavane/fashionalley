@@ -14,6 +14,7 @@ import {
   Loader2,
   Trash2,
 } from "lucide-react";
+import { handleOcImageError } from "@/lib/ocImage";
 
 interface AdminUser {
   userId: number;
@@ -574,6 +575,7 @@ export default function AdminDashboardPage() {
                       <img
                         src={p.previewUrl}
                         alt=""
+                        onError={handleOcImageError}
                         className="w-10 h-10 rounded-lg object-cover bg-blush-soft shrink-0"
                       />
                       <span className="font-medium text-espresso line-clamp-1">

@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { handleOcImageError } from "@/lib/ocImage";
 
 interface CouponSummary {
   couponId: number;
@@ -136,6 +137,7 @@ export default function CartPage() {
                   <img
                     src={product.image}
                     alt={product.name}
+                    onError={handleOcImageError}
                     className="w-full h-full object-cover"
                   />
                 </Link>

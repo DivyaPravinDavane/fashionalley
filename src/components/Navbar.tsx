@@ -23,6 +23,7 @@ import {
   Youtube,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { handleOcImageError } from "@/lib/ocImage";
 import type { DbCategory, DbInformationPage } from "@/lib/catalog";
 
 function resolveInfoHref(
@@ -128,6 +129,7 @@ export function Navbar({
                               <img
                                 src={cat.image}
                                 alt={cat.name}
+                                onError={handleOcImageError}
                                 className="w-8 h-8 rounded-lg object-cover bg-blush-soft shrink-0"
                               />
                               <span>{cat.name}</span>
@@ -430,6 +432,7 @@ export function Navbar({
                               <img
                                 src={cat.image}
                                 alt={cat.name}
+                                onError={handleOcImageError}
                                 className="w-6 h-6 rounded-md object-cover bg-white shrink-0"
                               />
                               <span className="truncate">

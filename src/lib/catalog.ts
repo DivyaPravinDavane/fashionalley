@@ -1,5 +1,13 @@
 import { RowDataPacket } from "mysql2";
-import { getPool, resolveImageUrl, decodeHtmlEntities } from "./db";
+import {
+  getPool,
+  resolveImageUrl,
+  decodeHtmlEntities,
+  getThemeImageSizes,
+  ImageDimensions,
+  ThemeImageSizes,
+} from "./db";
+import { DEFAULT_THEME_IMAGE_SIZES } from "./ocImage";
 
 export interface DbCategory {
   categoryId: number;
@@ -21,6 +29,8 @@ export interface DbProduct {
   quantity: number;
   image: string;
   images: string[];
+  thumbImages?: string[];
+  popupImages?: string[];
   description: string;
   categoryId?: number;
   categoryName?: string;
@@ -58,7 +68,11 @@ export interface IndiaZone {
   code: string;
 }
 
-function mapProductRow(r: RowDataPacket): DbProduct {
+function mapProductRow(
+  r: RowDataPacket,
+  sizes: ThemeImageSizes = DEFAULT_THEME_IMAGE_SIZES,
+  customDim?: ImageDimensions
+): DbProduct {
   const basePrice = Math.round(Number(r.price || 0));
   const spec = r.special_price !== null && r.special_price !== undefined
     ? Math.round(Number(r.special_price))
@@ -68,7 +82,9 @@ function mapProductRow(r: RowDataPacket): DbProduct {
     spec !== null && spec > 0 && spec < basePrice
       ? Math.round(((basePrice - spec) / basePrice) * 100)
       : 0;
-  const imgUrl = resolveImageUrl(r.image);
+  const imgUrl = resolveImageUrl(r.image, undefined, customDim || sizes.product);
+  const thumbUrl = resolveImageUrl(r.image, undefined, sizes.thumb);
+  const popupUrl = resolveImageUrl(r.image, undefined, sizes.popup);
 
   return {
     productId: Number(r.product_id),
@@ -81,15 +97,35 @@ function mapProductRow(r: RowDataPacket): DbProduct {
     quantity: Number(r.quantity || 0),
     image: imgUrl,
     images: [imgUrl],
+    thumbImages: [thumbUrl],
+    popupImages: [popupUrl],
     description: decodeHtmlEntities(String(r.description || "")),
     categoryId: r.category_id ? Number(r.category_id) : undefined,
     categoryName: r.category_name ? decodeHtmlEntities(String(r.category_name)) : undefined,
   };
 }
 
+function resolveCategoryRowImage(
+  catImage: unknown,
+  fallbackProductImage: unknown,
+  sizes: ThemeImageSizes
+): string {
+  const direct = String(catImage || "").trim();
+  if (direct) {
+    return resolveImageUrl(direct, undefined, sizes.category);
+  }
+  const fallbackProd = String(fallbackProductImage || "").trim();
+  if (fallbackProd) {
+    return resolveImageUrl(fallbackProd, undefined, sizes.product);
+  }
+  return resolveImageUrl("");
+}
+
 export async function getCategoriesTree(): Promise<DbCategory[]> {
   const pool = getPool();
-  const [rows] = await pool.query<RowDataPacket[]>(`
+  const [sizes, [rows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(`
     SELECT
       c.category_id,
       c.parent_id,
@@ -116,19 +152,17 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
     JOIN oc_category_description cd ON c.category_id = cd.category_id AND cd.language_id = 1
     WHERE c.status = 1
     ORDER BY c.parent_id ASC, c.sort_order ASC, cd.name ASC
-  `);
+  `),
+  ]);
 
-  const all: DbCategory[] = rows.map((r) => {
-    const rawImg = (r.image || "").trim() || (r.fallback_image || "").trim();
-    return {
-      categoryId: Number(r.category_id),
-      parentId: Number(r.parent_id),
-      name: decodeHtmlEntities(String(r.name || "")),
-      image: resolveImageUrl(rawImg),
-      productCount: Number(r.product_count || 0),
-      subcategories: [],
-    };
-  });
+  const all: DbCategory[] = rows.map((r) => ({
+    categoryId: Number(r.category_id),
+    parentId: Number(r.parent_id),
+    name: decodeHtmlEntities(String(r.name || "")),
+    image: resolveCategoryRowImage(r.image, r.fallback_image, sizes),
+    productCount: Number(r.product_count || 0),
+    subcategories: [],
+  }));
 
   const map = new Map<number, DbCategory>();
   for (const cat of all) map.set(cat.categoryId, cat);
@@ -150,6 +184,21 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
 
 export async function getHomeBanners(): Promise<DbBannerSlide[]> {
   const pool = getPool();
+  const [[modRow]] = await pool.query<RowDataPacket[]>(
+    `SELECT setting FROM oc_module WHERE module_id = 367 LIMIT 1`
+  );
+  let sliderDim: ImageDimensions = { width: 1366, height: 450 };
+  if (modRow?.setting) {
+    try {
+      const parsed = JSON.parse(String(modRow.setting));
+      const w = Number(parsed.width);
+      const h = Number(parsed.height);
+      if (w > 0 && h > 0) sliderDim = { width: Math.round(w), height: Math.round(h) };
+    } catch {
+      // keep default 1366x450
+    }
+  }
+
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT id, image, url
     FROM oc_so_homeslider
@@ -159,7 +208,7 @@ export async function getHomeBanners(): Promise<DbBannerSlide[]> {
   `);
   return rows.map((r) => ({
     id: Number(r.id),
-    image: resolveImageUrl(r.image),
+    image: resolveImageUrl(r.image, undefined, sliderDim),
     url: String(r.url || "").trim(),
   }));
 }
@@ -170,27 +219,30 @@ export async function getLatestProducts(
 ): Promise<DbProduct[]> {
   const pool = getPool();
   const stockClause = options.inStockOnly ? "AND p.quantity > 0" : "";
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT
-      p.product_id, p.model, p.image, p.price, p.quantity,
-      pd.name, pd.description,
-      (
-        SELECT ps.price FROM oc_product_special ps
-        WHERE ps.product_id = p.product_id
-          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
-          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
-        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
-      ) AS special_price
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.status = 1 ${stockClause} AND p.price > 0
-    ORDER BY p.product_id DESC
-    LIMIT ?
-    `,
-    [limit]
-  );
-  return rows.map(mapProductRow);
+  const [sizes, [rows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT
+        p.product_id, p.model, p.image, p.price, p.quantity,
+        pd.name, pd.description,
+        (
+          SELECT ps.price FROM oc_product_special ps
+          WHERE ps.product_id = p.product_id
+            AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+            AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+          ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+        ) AS special_price
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      WHERE p.status = 1 ${stockClause} AND p.price > 0
+      ORDER BY p.product_id DESC
+      LIMIT ?
+      `,
+      [limit]
+    ),
+  ]);
+  return rows.map((r) => mapProductRow(r, sizes));
 }
 
 export async function getFeaturedModules(
@@ -231,6 +283,7 @@ export async function getFeaturedModules(
     moduleId: number;
     name: string;
     limit: number;
+    dimensions?: ImageDimensions;
     productIds: number[];
   }
 
@@ -281,11 +334,18 @@ export async function getFeaturedModules(
         : rawName;
 
     const limit = Math.max(0, Number(setting.limit || 0));
+    const modW = Number(setting.width);
+    const modH = Number(setting.height);
+    const dimensions =
+      Number.isFinite(modW) && modW > 0 && Number.isFinite(modH) && modH > 0
+        ? { width: Math.round(modW), height: Math.round(modH) }
+        : undefined;
 
     parsedModules.push({
       moduleId: Number(row.module_id),
       name: displayName,
       limit,
+      dimensions,
       productIds,
     });
   }
@@ -297,37 +357,42 @@ export async function getFeaturedModules(
   const uniqueIds = Array.from(allProductIds);
   const prodPlaceholders = uniqueIds.map(() => "?").join(", ");
 
-  const [prodRows] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT
-      p.product_id, p.model, p.image, p.price, p.quantity,
-      pd.name, pd.description,
-      (
-        SELECT ps.price FROM oc_product_special ps
-        WHERE ps.product_id = p.product_id
-          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
-          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
-        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
-      ) AS special_price
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.product_id IN (${prodPlaceholders})
-      AND p.status = 1
-      AND p.price > 0
-    `,
-    uniqueIds
-  );
+  const [sizes, [prodRows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT
+        p.product_id, p.model, p.image, p.price, p.quantity,
+        pd.name, pd.description,
+        (
+          SELECT ps.price FROM oc_product_special ps
+          WHERE ps.product_id = p.product_id
+            AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+            AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+          ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+        ) AS special_price
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      WHERE p.product_id IN (${prodPlaceholders})
+        AND p.status = 1
+        AND p.price > 0
+      `,
+      uniqueIds
+    ),
+  ]);
 
-  const productMap = new Map<number, DbProduct>();
+  const rawRowMap = new Map<number, RowDataPacket>();
   for (const r of prodRows) {
-    const mapped = mapProductRow(r);
-    productMap.set(mapped.productId, mapped);
+    rawRowMap.set(Number(r.product_id), r);
   }
 
   const result: DbFeaturedModule[] = [];
   for (const mod of parsedModules) {
     const resolved = mod.productIds
-      .map((id) => productMap.get(id))
+      .map((id) => {
+        const rawRow = rawRowMap.get(id);
+        return rawRow ? mapProductRow(rawRow, sizes, mod.dimensions) : undefined;
+      })
       .filter((p): p is DbProduct => Boolean(p));
 
     const products = mod.limit > 0 ? resolved.slice(0, mod.limit) : resolved;
@@ -346,27 +411,30 @@ export async function getFeaturedModules(
 
 export async function getPopularProducts(limit = 10): Promise<DbProduct[]> {
   const pool = getPool();
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT
-      p.product_id, p.model, p.image, p.price, p.quantity,
-      pd.name, pd.description,
-      (
-        SELECT ps.price FROM oc_product_special ps
-        WHERE ps.product_id = p.product_id
-          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
-          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
-        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
-      ) AS special_price
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.status = 1 AND p.price > 0 AND p.image != ''
-    ORDER BY p.viewed DESC, p.product_id DESC
-    LIMIT ?
-    `,
-    [limit]
-  );
-  return rows.map(mapProductRow);
+  const [sizes, [rows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT
+        p.product_id, p.model, p.image, p.price, p.quantity,
+        pd.name, pd.description,
+        (
+          SELECT ps.price FROM oc_product_special ps
+          WHERE ps.product_id = p.product_id
+            AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+            AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+          ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+        ) AS special_price
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      WHERE p.status = 1 AND p.price > 0 AND p.image != ''
+      ORDER BY p.viewed DESC, p.product_id DESC
+      LIMIT ?
+      `,
+      [limit]
+    ),
+  ]);
+  return rows.map((r) => mapProductRow(r, sizes));
 }
 
 export async function getCategoryPageData(
@@ -378,6 +446,7 @@ export async function getCategoryPageData(
   const limit = Math.min(48, Math.max(8, options.limit || 24));
   const offset = (page - 1) * limit;
 
+  const sizes = await getThemeImageSizes();
   const [[catRow]] = await pool.query<RowDataPacket[]>(
     `
     SELECT c.category_id, c.parent_id, c.image, cd.name, cd.description
@@ -437,7 +506,7 @@ export async function getCategoryPageData(
     categoryId: Number(r.category_id),
     parentId: Number(r.parent_id),
     name: decodeHtmlEntities(String(r.name || "")),
-    image: resolveImageUrl((r.image || "").trim() || (r.fallback_image || "").trim()),
+    image: resolveCategoryRowImage(r.image, r.fallback_image, sizes),
     productCount: Number(r.product_count || 0),
   }));
 
@@ -499,11 +568,11 @@ export async function getCategoryPageData(
       parentId: Number(catRow.parent_id),
       name: decodeHtmlEntities(String(catRow.name)),
       description: decodeHtmlEntities(String(catRow.description || "")),
-      image: resolveImageUrl(catRow.image),
+      image: resolveImageUrl(catRow.image, undefined, sizes.category),
     },
     parentCategory,
     subcategories,
-    products: prodRows.map(mapProductRow),
+    products: prodRows.map((r) => mapProductRow(r, sizes)),
     pagination: {
       page,
       limit,
@@ -515,37 +584,56 @@ export async function getCategoryPageData(
 
 export async function getProductDetail(productId: number) {
   const pool = getPool();
-  const [[row]] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT
-      p.product_id, p.model, p.image, p.price, p.quantity, p.viewed,
-      pd.name, pd.description,
-      (
-        SELECT ps.price FROM oc_product_special ps
-        WHERE ps.product_id = p.product_id
-          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
-          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
-        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
-      ) AS special_price
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.product_id = ? AND p.status = 1
-    LIMIT 1
-    `,
-    [productId]
-  );
+  const [sizes, [[row]]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT
+        p.product_id, p.model, p.image, p.price, p.quantity, p.viewed,
+        pd.name, pd.description,
+        (
+          SELECT ps.price FROM oc_product_special ps
+          WHERE ps.product_id = p.product_id
+            AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+            AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+          ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+        ) AS special_price
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      WHERE p.product_id = ? AND p.status = 1
+      LIMIT 1
+      `,
+      [productId]
+    ),
+  ]);
 
   if (!row) return null;
 
-  const product = mapProductRow(row);
+  const product = mapProductRow(row, sizes, sizes.product);
 
   // Extra gallery images from oc_product_image
   const [imgRows] = await pool.query<RowDataPacket[]>(
     `SELECT image FROM oc_product_image WHERE product_id = ? AND image != '' ORDER BY sort_order ASC`,
     [productId]
   );
-  const extraImages = imgRows.map((ir) => resolveImageUrl(ir.image));
-  product.images = Array.from(new Set([product.image, ...extraImages]));
+  const rawGallery = Array.from(
+    new Set(
+      [String(row.image || "").trim(), ...imgRows.map((ir) => String(ir.image || "").trim())].filter(
+        Boolean
+      )
+    )
+  );
+  if (rawGallery.length > 0) {
+    product.images = rawGallery.map((rel, idx) =>
+      resolveImageUrl(rel, undefined, idx === 0 ? sizes.product : sizes.additional)
+    );
+    product.thumbImages = rawGallery.map((rel) =>
+      resolveImageUrl(rel, undefined, sizes.thumb)
+    );
+    product.popupImages = rawGallery.map((rel) =>
+      resolveImageUrl(rel, undefined, sizes.popup)
+    );
+  }
 
   // Categories for breadcrumb & related lookup
   const [catRows] = await pool.query<RowDataPacket[]>(
@@ -607,7 +695,7 @@ export async function getProductDetail(productId: number) {
   return {
     product,
     primaryCategory: primaryCat,
-    relatedProducts: relatedRows.map(mapProductRow),
+    relatedProducts: relatedRows.map((r) => mapProductRow(r, sizes, sizes.related)),
   };
 }
 
@@ -633,31 +721,34 @@ export async function searchProducts(query: string, page = 1, limit = 24) {
     [like, like, like, like]
   );
 
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `
-    SELECT
-      p.product_id, p.model, p.image, p.price, p.quantity,
-      pd.name, pd.description,
-      (
-        SELECT ps.price FROM oc_product_special ps
-        WHERE ps.product_id = p.product_id
-          AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
-          AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
-        ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
-      ) AS special_price
-    FROM oc_product p
-    JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.status = 1 AND p.price > 0
-      AND (pd.name LIKE ? OR p.model LIKE ? OR pd.tag LIKE ? OR pd.description LIKE ?)
-    ORDER BY (pd.name LIKE ?) DESC, p.product_id DESC
-    LIMIT ? OFFSET ?
-    `,
-    [like, like, like, like, like, limit, offset]
-  );
+  const [sizes, [rows]] = await Promise.all([
+    getThemeImageSizes(),
+    pool.query<RowDataPacket[]>(
+      `
+      SELECT
+        p.product_id, p.model, p.image, p.price, p.quantity,
+        pd.name, pd.description,
+        (
+          SELECT ps.price FROM oc_product_special ps
+          WHERE ps.product_id = p.product_id
+            AND (ps.date_start = '0000-00-00' OR ps.date_start <= NOW())
+            AND (ps.date_end = '0000-00-00' OR ps.date_end >= NOW())
+          ORDER BY ps.priority ASC, ps.price ASC LIMIT 1
+        ) AS special_price
+      FROM oc_product p
+      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+      WHERE p.status = 1 AND p.price > 0
+        AND (pd.name LIKE ? OR p.model LIKE ? OR pd.tag LIKE ? OR pd.description LIKE ?)
+      ORDER BY (pd.name LIKE ?) DESC, p.product_id DESC
+      LIMIT ? OFFSET ?
+      `,
+      [like, like, like, like, like, limit, offset]
+    ),
+  ]);
 
   const total = Number(countRow?.total || 0);
   return {
-    products: rows.map(mapProductRow),
+    products: rows.map((r) => mapProductRow(r, sizes)),
     total,
     page,
     totalPages: Math.max(1, Math.ceil(total / limit)),

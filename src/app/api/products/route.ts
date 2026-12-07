@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import { RowDataPacket } from "mysql2";
-import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
+import {
+  getPool,
+  resolveImageUrl,
+  decodeHtmlEntities,
+  getThemeImageSizes,
+} from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
+  const context = searchParams.get("context");
   const raw = (searchParams.get("ids") || "")
     .split(",")
     .map((s) => Number(s.trim()))
@@ -19,17 +25,21 @@ export async function GET(req: Request) {
   try {
     const pool = getPool();
     const placeholders = raw.map(() => "?").join(",");
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `
-      SELECT p.product_id, p.model, p.image, p.price, p.quantity, pd.name, pd.description,
-        (SELECT ps.price FROM oc_product_special ps WHERE ps.product_id = p.product_id LIMIT 1) AS special_price
-      FROM oc_product p
-      JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-      WHERE p.product_id IN (${placeholders}) AND p.status = 1
-      `,
-      raw
-    );
+    const [sizes, [rows]] = await Promise.all([
+      getThemeImageSizes(),
+      pool.query<RowDataPacket[]>(
+        `
+        SELECT p.product_id, p.model, p.image, p.price, p.quantity, pd.name, pd.description,
+          (SELECT ps.price FROM oc_product_special ps WHERE ps.product_id = p.product_id LIMIT 1) AS special_price
+        FROM oc_product p
+        JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+        WHERE p.product_id IN (${placeholders}) AND p.status = 1
+        `,
+        raw
+      ),
+    ]);
 
+    const targetDim = context === "wishlist" ? sizes.wishlist : sizes.product;
     const products = rows.map((r) => {
       const base = Math.round(Number(r.price || 0));
       const spec = r.special_price !== null ? Math.round(Number(r.special_price)) : null;
@@ -38,7 +48,7 @@ export async function GET(req: Request) {
         spec !== null && spec > 0 && spec < base
           ? Math.round(((base - spec) / base) * 100)
           : 0;
-      const img = resolveImageUrl(r.image);
+      const img = resolveImageUrl(r.image, undefined, targetDim);
       return {
         productId: Number(r.product_id),
         name: decodeHtmlEntities(String(r.name || "")),

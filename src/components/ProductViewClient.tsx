@@ -19,6 +19,7 @@ import {
   Truck,
 } from "lucide-react";
 import type { DbProduct } from "@/lib/catalog";
+import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
 import { ProductCarouselRow, LastViewedCarousel } from "@/components/LastViewedCarousel";
 
@@ -58,6 +59,14 @@ export function ProductViewClient({
   const stockNotice = stockNotices[product.productId];
   const wishlisted = isWishlisted(product.productId);
   const gallery = product.images.length > 0 ? product.images : [product.image];
+  const thumbGallery =
+    product.thumbImages && product.thumbImages.length === gallery.length
+      ? product.thumbImages
+      : gallery;
+  const popupGallery =
+    product.popupImages && product.popupImages.length === gallery.length
+      ? product.popupImages
+      : gallery;
 
   useEffect(() => {
     if (liveQty > 0 && quantity > liveQty) {
@@ -259,8 +268,13 @@ export function ProductViewClient({
               className="relative aspect-square w-full rounded-3xl overflow-hidden bg-blush-soft border border-blush/60 shadow-soft cursor-zoom-in group"
             >
               <img
-                src={gallery[activeIndex] || product.image}
+                src={
+                  zoomActive
+                    ? popupGallery[activeIndex] || gallery[activeIndex] || product.image
+                    : gallery[activeIndex] || product.image
+                }
                 alt={product.name}
+                onError={handleOcImageError}
                 style={{
                   transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
                   transform: zoomActive ? "scale(1.85)" : "scale(1)",
@@ -304,8 +318,9 @@ export function ProductViewClient({
                     }`}
                   >
                     <img
-                      src={img}
+                      src={thumbGallery[idx] || img}
                       alt={`${product.name} ${idx + 1}`}
+                      onError={handleOcImageError}
                       className="w-full h-full object-cover"
                     />
                   </button>
@@ -537,8 +552,9 @@ export function ProductViewClient({
 
               <div className="relative aspect-square max-h-[68vh] mx-auto rounded-2xl overflow-hidden bg-blush-soft flex items-center justify-center">
                 <img
-                  src={gallery[activeIndex] || product.image}
+                  src={popupGallery[activeIndex] || gallery[activeIndex] || product.image}
                   alt={product.name}
+                  onError={handleOcImageError}
                   className="w-full h-full object-contain"
                 />
 
@@ -577,7 +593,12 @@ export function ProductViewClient({
                         activeIndex === idx ? "border-espresso" : "border-transparent opacity-60"
                       }`}
                     >
-                      <img src={img} alt="" className="w-full h-full object-cover" />
+                      <img
+                        src={thumbGallery[idx] || img}
+                        alt=""
+                        onError={handleOcImageError}
+                        className="w-full h-full object-cover"
+                      />
                     </button>
                   ))}
                 </div>

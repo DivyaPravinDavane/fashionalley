@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, X, ArrowRight, Loader2 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { handleOcImageError } from "@/lib/ocImage";
 import type { DbProduct } from "@/lib/catalog";
 
 export function SearchOverlay() {
@@ -120,6 +121,7 @@ export function SearchOverlay() {
                         <img
                           src={product.image}
                           alt={product.name}
+                          onError={handleOcImageError}
                           className="w-14 h-14 rounded-lg object-cover bg-blush-soft shrink-0"
                         />
                         <div className="min-w-0">

@@ -2,7 +2,12 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { RowDataPacket } from "mysql2";
-import { getPool, resolveImageUrl, decodeHtmlEntities } from "@/lib/db";
+import {
+  getPool,
+  resolveImageUrl,
+  decodeHtmlEntities,
+  getThemeImageSizes,
+} from "@/lib/db";
 import { getSessionUser, CART_SESSION_COOKIE } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +39,7 @@ function getOrCreateCartSid(): { sid: string; isNew: boolean } {
 
 async function fetchDbCart(customerId: number, sid: string) {
   const pool = getPool();
+  const sizes = await getThemeImageSizes();
   const whereClause = customerId > 0 ? "c.customer_id = ?" : "c.customer_id = 0 AND c.session_id = ?";
   const param = customerId > 0 ? customerId : sid;
 
@@ -81,7 +87,7 @@ async function fetchDbCart(customerId: number, sid: string) {
       spec !== null && spec > 0 && spec < base
         ? Math.round(((base - spec) / base) * 100)
         : 0;
-    const img = resolveImageUrl(r.image);
+    const img = resolveImageUrl(r.image, undefined, sizes.cart);
     items.push({
       cartId,
       quantity: effectiveQty,
