@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <defs>
+    <radialGradient id="bg" cx="35%" cy="30%" r="80%">
+      <stop offset="0%" stop-color="#FDF3EC"/>
+      <stop offset="65%" stop-color="#F6E6DB"/>
+      <stop offset="100%" stop-color="#EEDACB"/>
+    </radialGradient>
+    <linearGradient id="roseGold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B98068"/>
+      <stop offset="28%" stop-color="#F2C8B4"/>
+      <stop offset="52%" stop-color="#FFF0E8"/>
+      <stop offset="76%" stop-color="#D79C84"/>
+      <stop offset="100%" stop-color="#9F6953"/>
+    </linearGradient>
+    <linearGradient id="handlePink" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D9A79F"/>
+      <stop offset="35%" stop-color="#F5D3CD"/>
+      <stop offset="65%" stop-color="#FAE2DD"/>
+      <stop offset="100%" stop-color="#C8958C"/>
+    </linearGradient>
+    <linearGradient id="bristleBase" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#4A3228"/>
+      <stop offset="58%" stop-color="#8C6555"/>
+      <stop offset="86%" stop-color="#DFB8AC"/>
+      <stop offset="100%" stop-color="#F8E2DC"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-10%" width="150%" height="130%">
+      <feDropShadow dx="10" dy="14" stdDeviation="10" flood-color="#8A614A" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="600" fill="url(#bg)"/>
+
+  <!-- 1. Large Fluffy Powder Brush -->
+  <g filter="url(#shadow)" transform="translate(135, 0)">
+    <path d="M-46,192 C-58,132 -36,88 0,88 C36,88 58,132 46,192 Z" fill="url(#bristleBase)"/>
+    <path d="M-24,188 L-28,108 M-12,190 L-14,96 M0,190 L0,93 M12,190 L14,96 M24,188 L28,108" stroke="#FCECE8" stroke-opacity="0.28" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="-20" y="188" width="40" height="86" rx="4" fill="url(#roseGold)"/>
+    <line x1="-20" y1="204" x2="20" y2="204" stroke="#9C6550" stroke-width="1.5" opacity="0.6"/>
+    <line x1="-20" y1="260" x2="20" y2="260" stroke="#9C6550" stroke-width="1.5" opacity="0.6"/>
+    <path d="M-19,272 L19,272 L13,492 C13,503 -13,503 -13,492 Z" fill="url(#handlePink)"/>
+  </g>
+
+  <!-- 2. Angled Blush / Contour Brush -->
+  <g filter="url(#shadow)" transform="translate(260, 0)">
+    <path d="M-32,202 C-38,154 -22,126 10,108 C32,96 40,136 30,202 Z" fill="url(#bristleBase)"/>
+    <path d="M-16,198 L-16,138 M-3,198 L0,124 M11,198 L16,115" stroke="#FCECE8" stroke-opacity="0.28" stroke-width="1.4" stroke-linecap="round"/>
+    <rect x="-16" y="198" width="32" height="84" rx="3.5" fill="url(#roseGold)"/>
+    <line x1="-16" y1="213" x2="16" y2="213" stroke="#9C6550" stroke-width="1.4" opacity="0.6"/>
+    <line x1="-16" y1="268" x2="16" y2="268" stroke="#9C6550" stroke-width="1.4" opacity="0.6"/>
+    <path d="M-15,280 L15,280 L10,492 C10,501 -10,501 -10,492 Z" fill="url(#handlePink)"/>
+  </g>
+
+  <!-- 3. Eyeshadow Blending Brush -->
+  <g filter="url(#shadow)" transform="translate(370, 0)">
+    <path d="M-16,214 C-20,178 -11,154 0,154 C11,154 20,178 16,214 Z" fill="url(#bristleBase)"/>
+    <rect x="-10" y="210" width="20" height="84" rx="3" fill="url(#roseGold)"/>
+    <line x1="-10" y1="224" x2="10" y2="224" stroke="#9C6550" stroke-width="1.2" opacity="0.6"/>
+    <line x1="-10" y1="280" x2="10" y2="280" stroke="#9C6550" stroke-width="1.2" opacity="0.6"/>
+    <path d="M-9.5,292 L9.5,292 L6.5,492 C6.5,499 -6.5,499 -6.5,492 Z" fill="url(#handlePink)"/>
+  </g>
+
+  <!-- 4. Flat Precision Shader Brush -->
+  <g filter="url(#shadow)" transform="translate(465, 0)">
+    <path d="M-12,220 C-13,192 -9,174 0,174 C9,174 13,192 12,220 Z" fill="url(#bristleBase)"/>
+    <rect x="-8.5" y="217" width="17" height="82" rx="2.5" fill="url(#roseGold)"/>
+    <line x1="-8.5" y1="231" x2="8.5" y2="231" stroke="#9C6550" stroke-width="1.2" opacity="0.6"/>
+    <line x1="-8.5" y1="285" x2="8.5" y2="285" stroke="#9C6550" stroke-width="1.2" opacity="0.6"/>
+    <path d="M-8,297 L8,297 L5.5,492 C5.5,498 -5.5,498 -5.5,492 Z" fill="url(#handlePink)"/>
+  </g>
+</svg>

@@ -105,9 +105,103 @@ function mapProductRow(
   };
 }
 
+interface CategoryNameImageRule {
+  matchCategory: RegExp;
+  defaultImage: string;
+  acceptFallbackProduct: (prodName: string, prodImg: string) => boolean;
+}
+
+const CATEGORY_NAME_IMAGE_RULES: CategoryNameImageRule[] = [
+  {
+    matchCategory: /banana\s*clip/i,
+    defaultImage: "catalog/IMG_6073 (1).PNG",
+    acceptFallbackProduct: (prodName) => /banana\s*clip/i.test(prodName),
+  },
+  {
+    matchCategory: /scrunchie/i,
+    defaultImage: "catalog/IMG_6589.PNG",
+    acceptFallbackProduct: (prodName, prodImg) =>
+      /scrunchie/i.test(prodName) &&
+      !/\bbow\b/i.test(prodName) &&
+      !/IMG_2917\.PNG$/i.test(prodImg),
+  },
+  {
+    matchCategory: /back\s*clip/i,
+    defaultImage: "catalog/IMG_6255.PNG",
+    acceptFallbackProduct: (prodName) => /back\s*clip/i.test(prodName),
+  },
+  {
+    matchCategory: /ti[ck]\s*(tac|tok)/i,
+    defaultImage: "catalog/IMG_6413.PNG",
+    acceptFallbackProduct: (prodName) => /ti[ck]\s*(tac|tok)/i.test(prodName),
+  },
+  {
+    matchCategory: /hair\s*clip|clip\s*card/i,
+    defaultImage: "catalog/IMG_6831.PNG",
+    acceptFallbackProduct: (prodName) => /\b(clip|pin)\b/i.test(prodName),
+  },
+  {
+    matchCategory: /hair\s*band/i,
+    defaultImage: "catalog/3 IMG_3480.PNG",
+    acceptFallbackProduct: (prodName) => /hair\s*band/i.test(prodName),
+  },
+  {
+    matchCategory: /claw|clutch/i,
+    defaultImage: "catalog/IMG_3841.PNG",
+    acceptFallbackProduct: (prodName) => /claw|clutch/i.test(prodName),
+  },
+  {
+    matchCategory: /hair\s*pin/i,
+    defaultImage: "catalog/IMG_6830.PNG",
+    acceptFallbackProduct: (prodName) => /\bpin\b/i.test(prodName),
+  },
+  {
+    matchCategory: /rubber\s*band/i,
+    defaultImage: "catalog/IMG_6675.PNG",
+    acceptFallbackProduct: (prodName) => /rubber\s*band/i.test(prodName),
+  },
+  {
+    matchCategory: /juda/i,
+    defaultImage: "catalog/IMG_6650.PNG",
+    acceptFallbackProduct: (prodName) => /juda|stick|\bbun\b/i.test(prodName),
+  },
+  {
+    matchCategory: /extension|\bbuns?\b/i,
+    defaultImage: "catalog/41AyPZ3qxcL.jpg",
+    acceptFallbackProduct: (prodName) => /extension|\bbuns?\b|pony/i.test(prodName),
+  },
+  {
+    matchCategory: /gift\s*combo/i,
+    defaultImage: "catalog/IMG_6915.PNG",
+    acceptFallbackProduct: (prodName) => /gift|combo/i.test(prodName),
+  },
+  {
+    matchCategory: /\bcomb\b/i,
+    defaultImage: "/images/categories/comb.jpg",
+    acceptFallbackProduct: (prodName) => /\bcomb\b/i.test(prodName),
+  },
+  {
+    matchCategory: /eye\s*lash|eyelash/i,
+    defaultImage: "/images/categories/eyelash.jpg",
+    acceptFallbackProduct: (prodName) => /lash/i.test(prodName),
+  },
+  {
+    matchCategory: /makeup\s*brush|\bbrush\b/i,
+    defaultImage: "/images/categories/makeup-brush.svg",
+    acceptFallbackProduct: (prodName) => /brush/i.test(prodName),
+  },
+  {
+    matchCategory: /nail\s*art|\bnails?\b/i,
+    defaultImage: "/images/categories/nail-art.jpg",
+    acceptFallbackProduct: (prodName) => /nail/i.test(prodName),
+  },
+];
+
 function resolveCategoryRowImage(
+  categoryName: string,
   catImage: unknown,
   fallbackProductImage: unknown,
+  fallbackProductName: unknown,
   sizes: ThemeImageSizes
 ): string {
   const direct = String(catImage || "").trim();
@@ -115,6 +209,17 @@ function resolveCategoryRowImage(
     return resolveImageUrl(direct, undefined, sizes.category);
   }
   const fallbackProd = String(fallbackProductImage || "").trim();
+  const fallbackProdName = decodeHtmlEntities(String(fallbackProductName || ""));
+
+  for (const rule of CATEGORY_NAME_IMAGE_RULES) {
+    if (rule.matchCategory.test(categoryName)) {
+      if (fallbackProd && rule.acceptFallbackProduct(fallbackProdName, fallbackProd)) {
+        return resolveImageUrl(fallbackProd, undefined, sizes.product);
+      }
+      return resolveImageUrl(rule.defaultImage, undefined, sizes.product);
+    }
+  }
+
   if (fallbackProd) {
     return resolveImageUrl(fallbackProd, undefined, sizes.product);
   }
@@ -147,7 +252,17 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
         WHERE cp.path_id = c.category_id
         ORDER BY p.product_id DESC
         LIMIT 1
-      ) AS fallback_image
+      ) AS fallback_image,
+      (
+        SELECT pd.name
+        FROM oc_category_path cp
+        JOIN oc_product_to_category p2c ON cp.category_id = p2c.category_id
+        JOIN oc_product p ON p2c.product_id = p.product_id AND p.status = 1 AND p.image != ''
+        JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+        WHERE cp.path_id = c.category_id
+        ORDER BY p.product_id DESC
+        LIMIT 1
+      ) AS fallback_product_name
     FROM oc_category c
     JOIN oc_category_description cd ON c.category_id = cd.category_id AND cd.language_id = 1
     WHERE c.status = 1
@@ -155,14 +270,23 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
   `),
   ]);
 
-  const all: DbCategory[] = rows.map((r) => ({
-    categoryId: Number(r.category_id),
-    parentId: Number(r.parent_id),
-    name: decodeHtmlEntities(String(r.name || "")),
-    image: resolveCategoryRowImage(r.image, r.fallback_image, sizes),
-    productCount: Number(r.product_count || 0),
-    subcategories: [],
-  }));
+  const all: DbCategory[] = rows.map((r) => {
+    const name = decodeHtmlEntities(String(r.name || ""));
+    return {
+      categoryId: Number(r.category_id),
+      parentId: Number(r.parent_id),
+      name,
+      image: resolveCategoryRowImage(
+        name,
+        r.image,
+        r.fallback_image,
+        r.fallback_product_name,
+        sizes
+      ),
+      productCount: Number(r.product_count || 0),
+      subcategories: [],
+    };
+  });
 
   const map = new Map<number, DbCategory>();
   for (const cat of all) map.set(cat.categoryId, cat);
@@ -493,7 +617,16 @@ export async function getCategoryPageData(
         JOIN oc_product p ON p2c.product_id = p.product_id AND p.status = 1 AND p.image != ''
         WHERE cp.path_id = c.category_id
         ORDER BY p.product_id DESC LIMIT 1
-      ) AS fallback_image
+      ) AS fallback_image,
+      (
+        SELECT pd.name
+        FROM oc_category_path cp
+        JOIN oc_product_to_category p2c ON cp.category_id = p2c.category_id
+        JOIN oc_product p ON p2c.product_id = p.product_id AND p.status = 1 AND p.image != ''
+        JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
+        WHERE cp.path_id = c.category_id
+        ORDER BY p.product_id DESC LIMIT 1
+      ) AS fallback_product_name
     FROM oc_category c
     JOIN oc_category_description cd ON c.category_id = cd.category_id AND cd.language_id = 1
     WHERE c.parent_id = ? AND c.status = 1
@@ -502,13 +635,22 @@ export async function getCategoryPageData(
     [categoryId]
   );
 
-  const subcategories: DbCategory[] = subRows.map((r) => ({
-    categoryId: Number(r.category_id),
-    parentId: Number(r.parent_id),
-    name: decodeHtmlEntities(String(r.name || "")),
-    image: resolveCategoryRowImage(r.image, r.fallback_image, sizes),
-    productCount: Number(r.product_count || 0),
-  }));
+  const subcategories: DbCategory[] = subRows.map((r) => {
+    const name = decodeHtmlEntities(String(r.name || ""));
+    return {
+      categoryId: Number(r.category_id),
+      parentId: Number(r.parent_id),
+      name,
+      image: resolveCategoryRowImage(
+        name,
+        r.image,
+        r.fallback_image,
+        r.fallback_product_name,
+        sizes
+      ),
+      productCount: Number(r.product_count || 0),
+    };
+  });
 
   // Price conditions
   const params: (number | string)[] = [categoryId];

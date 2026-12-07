@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 
 const SESSION_COOKIE = "fa_session";
 const CART_SESSION_COOKIE = "fa_cart_sid";
-const ADMIN_COOKIE = "fa_admin";
 
 function getSecret(): string {
   return process.env.AUTH_SECRET || "fashion-alley-session-secret-2026";
@@ -79,44 +78,4 @@ export function getSessionUser(): SessionUser | null {
   return verifySessionToken(token);
 }
 
-export interface AdminUser {
-  userId: number;
-  username: string;
-  firstname: string;
-  lastname: string;
-}
-
-export function signAdminToken(admin: AdminUser): string {
-  const payload = Buffer.from(JSON.stringify(admin), "utf8").toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", getSecret())
-    .update("admin:" + payload)
-    .digest("base64url");
-  return `${payload}.${sig}`;
-}
-
-export function verifyAdminToken(token?: string | null): AdminUser | null {
-  if (!token || !token.includes(".")) return null;
-  const [payload, sig] = token.split(".");
-  if (!payload || !sig) return null;
-  const expected = crypto
-    .createHmac("sha256", getSecret())
-    .update("admin:" + payload)
-    .digest("base64url");
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
-    return null;
-  }
-  try {
-    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as AdminUser;
-  } catch {
-    return null;
-  }
-}
-
-export function getAdminUser(): AdminUser | null {
-  const cookieStore = cookies();
-  return verifyAdminToken(cookieStore.get(ADMIN_COOKIE)?.value);
-}
-
-export { SESSION_COOKIE, CART_SESSION_COOKIE, ADMIN_COOKIE };
+export { SESSION_COOKIE, CART_SESSION_COOKIE };

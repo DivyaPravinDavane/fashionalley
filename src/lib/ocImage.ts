@@ -44,9 +44,12 @@ export function resolveOcImageUrl(
   dimensions?: ImageDimensions | null,
   imageBase = DEFAULT_IMAGE_BASE
 ): string {
-  const clean = (relPath || "").trim().replace(/^\/+/, "");
-  if (!clean) return fallback;
-  if (/^https?:\/\//i.test(clean)) return clean;
+  const trimmed = (relPath || "").trim();
+  if (!trimmed) return fallback;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("/images/")) {
+    return trimmed;
+  }
+  const clean = trimmed.replace(/^\/+/, "");
 
   const basePrefix = imageBase.replace(/\/+$/, "/");
   let targetPath = clean;

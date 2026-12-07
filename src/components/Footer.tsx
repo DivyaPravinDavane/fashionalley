@@ -135,7 +135,6 @@ export function Footer({
                 { href: "/orders", label: "My Orders" },
                 { href: "/transactions", label: "My Transactions" },
                 { href: "/account", label: "Profile & Address" },
-                { href: "/admin", label: "Admin Backend" },
               ].map((link) => (
                 <li key={link.href}>
                   <Link
