@@ -1,14 +1,21 @@
 import { NextResponse } from "next/server";
-import { getRazorpayCredentials } from "@/lib/catalog";
-import { calculateOrderTotals } from "@/lib/orderService";
+import { getRazorpayCredentials, SITE_URL } from "@/lib/catalog";
+import { getSessionUser } from "@/lib/auth";
+import {
+  attachRazorpayOrderId,
+  calculateOrderTotals,
+  createPendingRazorpayOrder,
+} from "@/lib/orderService";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const items = Array.isArray(body.items) ? body.items : [];
     const couponCode = body.couponCode ? String(body.couponCode) : undefined;
+    const customer = body.customer && typeof body.customer === "object" ? body.customer : null;
 
-    const totals = await calculateOrderTotals(items, couponCode);
     const { keyId, keySecret } = await getRazorpayCredentials();
 
     if (!keyId || !keySecret) {
@@ -16,6 +23,27 @@ export async function POST(req: Request) {
         { error: "Razorpay credentials are not configured on the server." },
         { status: 500 }
       );
+    }
+
+    const sessionUser = getSessionUser();
+    let opencartOrderId = 0;
+    let totals;
+
+    // Create a pre-payment pending order (order_status_id = 0) when customer details are present
+    // so webhook / verify can always record the paid order even if browser closes during UPI redirect.
+    if (customer && customer.firstname && customer.email && customer.address1) {
+      const pending = await createPendingRazorpayOrder({
+        customer: {
+          ...customer,
+          customerId: sessionUser?.customerId || 0,
+          couponCode: couponCode || customer.couponCode || "",
+        },
+        items,
+      });
+      opencartOrderId = pending.orderId;
+      totals = pending;
+    } else {
+      totals = await calculateOrderTotals(items, couponCode);
     }
 
     const amountPaise = Math.round(totals.total * 100);
@@ -30,10 +58,12 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         amount: amountPaise,
         currency: "INR",
-        receipt: `fa_${Date.now()}`,
+        receipt: opencartOrderId > 0 ? `FA-${opencartOrderId}` : `fa_${Date.now()}`,
         payment_capture: 1,
         notes: {
           store: "Fashion Alley",
+          site_url: SITE_URL,
+          opencart_order_id: opencartOrderId > 0 ? String(opencartOrderId) : "",
           coupon: totals.appliedCoupon?.code || "NONE",
         },
       }),
@@ -48,11 +78,17 @@ export async function POST(req: Request) {
       );
     }
 
+    if (opencartOrderId > 0) {
+      await attachRazorpayOrderId(opencartOrderId, String(rzpData.id));
+    }
+
     return NextResponse.json({
       razorpayOrderId: rzpData.id,
+      opencartOrderId,
       amountPaise,
       currency: "INR",
       keyId,
+      siteUrl: SITE_URL,
       ...totals,
     });
   } catch (err: unknown) {

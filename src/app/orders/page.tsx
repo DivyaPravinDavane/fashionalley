@@ -55,7 +55,7 @@ export default async function OrdersPage() {
            o.shipping_city, o.shipping_postcode, o.shipping_zone, os.name as status_name
     FROM oc_order o
     LEFT JOIN oc_order_status os ON o.order_status_id = os.order_status_id AND os.language_id = 1
-    WHERE o.customer_id = ?
+    WHERE o.customer_id = ? AND o.order_status_id > 0
     ORDER BY o.order_id DESC
     LIMIT 30
     `,

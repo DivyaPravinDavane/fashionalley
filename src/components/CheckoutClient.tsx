@@ -183,11 +183,12 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         return;
       }
 
-      // 1. Create Razorpay Order server-side
+      // 1. Create pending OpenCart order + Razorpay Order server-side
       const orderRes = await fetch("/api/razorpay/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          customer: customerPayload,
           items: itemsPayload,
           couponCode: appliedCoupon?.code || "",
         }),
@@ -202,12 +203,16 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         throw new Error("Could not load Razorpay Checkout. Please check your internet connection.");
       }
 
+      const siteOrigin =
+        typeof window !== "undefined" ? `${window.location.origin}/` : orderData.siteUrl || "https://new.fashionalley.co.in/";
+
       // 2. Open Live Razorpay Checkout Modal (Google Pay, PhonePe, Paytm, UPI QR, Cards, NetBanking)
       const rzp = new window.Razorpay({
         key: orderData.keyId,
         amount: orderData.amountPaise,
         currency: orderData.currency,
         name: "Fashion Alley",
+        image: `${siteOrigin}images/banner-story.jpg`,
         description: `Order Payment (${cart.length} ${cart.length === 1 ? "item" : "items"})`,
         order_id: orderData.razorpayOrderId,
         prefill: {
@@ -228,6 +233,8 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         },
         notes: {
           store: "Fashion Alley",
+          site_url: orderData.siteUrl || "https://new.fashionalley.co.in/",
+          opencart_order_id: orderData.opencartOrderId ? String(orderData.opencartOrderId) : "",
           city: city.trim(),
         },
         theme: { color: "#482B25" },
@@ -242,6 +249,7 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 ...response,
+                opencartOrderId: orderData.opencartOrderId || 0,
                 customer: customerPayload,
                 items: itemsPayload,
               }),

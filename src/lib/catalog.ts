@@ -950,22 +950,49 @@ export async function getShippingConfig(): Promise<ShippingConfig> {
   };
 }
 
-export async function getRazorpayCredentials(): Promise<{ keyId: string; keySecret: string }> {
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  process.env.SITE_URL ||
+  "https://new.fashionalley.co.in/"
+).replace(/\/+$/, "/");
+
+export async function getRazorpayCredentials(): Promise<{
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+  orderStatusId: number;
+}> {
   const envId = (process.env.RAZORPAY_KEY_ID || "").trim();
   const envSecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
-  if (envId && envSecret) return { keyId: envId, keySecret: envSecret };
+  const envWebhook = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
 
-  const pool = getPool();
-  const [rows] = await pool.query<RowDataPacket[]>(`
-    SELECT \`key\`, \`value\`
-    FROM oc_setting
-    WHERE code = 'payment_razorpay' AND \`key\` IN ('payment_razorpay_key_id', 'payment_razorpay_key_secret')
-  `);
-  const map: Record<string, string> = {};
-  for (const r of rows) map[String(r.key)] = String(r.value || "").trim();
+  let map: Record<string, string> = {};
+  if (!envId || !envSecret || !envWebhook) {
+    try {
+      const pool = getPool();
+      const [rows] = await pool.query<RowDataPacket[]>(`
+        SELECT \`key\`, \`value\`
+        FROM oc_setting
+        WHERE code = 'payment_razorpay'
+          AND \`key\` IN (
+            'payment_razorpay_key_id',
+            'payment_razorpay_key_secret',
+            'payment_razorpay_webhook_secret',
+            'payment_razorpay_order_status_id'
+          )
+      `);
+      for (const r of rows) map[String(r.key)] = String(r.value || "").trim();
+    } catch {
+      map = {};
+    }
+  }
+
+  const parsedStatusId = Number(map.payment_razorpay_order_status_id || 1);
   return {
     keyId: envId || map.payment_razorpay_key_id || "",
     keySecret: envSecret || map.payment_razorpay_key_secret || "",
+    webhookSecret: envWebhook || map.payment_razorpay_webhook_secret || "",
+    orderStatusId: Number.isFinite(parsedStatusId) && parsedStatusId > 0 ? parsedStatusId : 1,
   };
 }
 
