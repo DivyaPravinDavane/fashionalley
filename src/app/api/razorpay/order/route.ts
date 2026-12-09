@@ -11,6 +11,14 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    const sessionUser = getSessionUser();
+    if (!sessionUser) {
+      return NextResponse.json(
+        { error: "Please sign in to place an order.", requireLogin: true },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const items = Array.isArray(body.items) ? body.items : [];
     const couponCode = body.couponCode ? String(body.couponCode) : undefined;
@@ -25,7 +33,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const sessionUser = getSessionUser();
     let opencartOrderId = 0;
     let totals;
 
@@ -35,7 +42,7 @@ export async function POST(req: Request) {
       const pending = await createPendingRazorpayOrder({
         customer: {
           ...customer,
-          customerId: sessionUser?.customerId || 0,
+          customerId: sessionUser.customerId,
           couponCode: couponCode || customer.couponCode || "",
         },
         items,

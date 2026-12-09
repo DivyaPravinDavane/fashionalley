@@ -9,6 +9,14 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    const sessionUser = getSessionUser();
+    if (!sessionUser) {
+      return NextResponse.json(
+        { error: "Please sign in to complete your order.", requireLogin: true },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const {
       razorpay_order_id,
@@ -99,7 +107,6 @@ export async function POST(req: Request) {
       // Non-fatal; HMAC signature already cryptographically verified
     }
 
-    const sessionUser = getSessionUser();
     const cartSessionId = cookies().get(CART_SESSION_COOKIE)?.value || undefined;
 
     const result = await finalizeRazorpayOrderPaid({
@@ -112,7 +119,7 @@ export async function POST(req: Request) {
       fallbackCustomer: customer
         ? {
             ...customer,
-            customerId: sessionUser?.customerId || 0,
+            customerId: sessionUser.customerId,
           }
         : undefined,
       fallbackItems: Array.isArray(items) ? items : undefined,

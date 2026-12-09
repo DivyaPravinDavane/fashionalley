@@ -49,9 +49,15 @@ function LoginInner() {
           </span>
           <h1 className="mt-2 font-serif text-3xl text-espresso">Sign In</h1>
           <p className="mt-1 text-xs text-cocoa/70">
-            Sign in to like products, save your wishlist, and view orders.
+            Sign in to like products, place orders, and view your order history.
           </p>
         </div>
+
+        {redirectPath === "/checkout" && (
+          <div className="px-4 py-3 rounded-2xl bg-blush-soft/75 border border-blush text-xs text-espresso text-center">
+            Please sign in or create an account to place your order. Your cart items are saved.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <input

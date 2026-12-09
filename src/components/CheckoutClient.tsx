@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { CheckCircle2, Lock, ShoppingBag, CreditCard, Truck, Loader2 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -48,6 +49,7 @@ function formatIndianPhone(raw: string): string {
 }
 
 export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
+  const router = useRouter();
   const {
     cart,
     user,
@@ -124,6 +126,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!user) {
+      router.push("/login?redirect=/checkout");
+      return;
+    }
     if (cart.length === 0) {
       setErrorMsg("Your cart is empty.");
       return;
@@ -173,6 +179,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
           body: JSON.stringify({ customer: customerPayload, items: itemsPayload }),
         });
         const data = await res.json();
+        if (res.status === 401) {
+          router.push("/login?redirect=/checkout");
+          return;
+        }
         if (!res.ok) throw new Error(data.error || "Order failed");
         clearCart();
         setConfirmedOrder({
@@ -194,6 +204,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         }),
       });
       const orderData = await orderRes.json();
+      if (orderRes.status === 401) {
+        router.push("/login?redirect=/checkout");
+        return;
+      }
       if (!orderRes.ok) {
         throw new Error(orderData.error || "Could not create Razorpay order.");
       }
@@ -348,14 +362,6 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
               Express Checkout
             </h1>
           </div>
-          {!user && (
-            <Link
-              href="/login"
-              className="text-xs font-semibold text-espresso underline underline-offset-4"
-            >
-              Already have an account? Sign in to auto-fill
-            </Link>
-          )}
         </div>
 
         {cart.length === 0 ? (

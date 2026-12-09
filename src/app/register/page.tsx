@@ -64,9 +64,15 @@ function RegisterInner() {
           </span>
           <h1 className="mt-2 font-serif text-3xl text-espresso">Create Account</h1>
           <p className="mt-1 text-xs text-cocoa/70">
-            Save liked products, manage shipping addresses, and track orders.
+            Create an account to like products, place orders, and track your deliveries.
           </p>
         </div>
+
+        {redirectPath === "/checkout" && (
+          <div className="px-4 py-3 rounded-2xl bg-blush-soft/75 border border-blush text-xs text-espresso text-center">
+            Create your account to place your order. Your cart items will stay saved.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

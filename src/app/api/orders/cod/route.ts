@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { getSessionUser, CART_SESSION_COOKIE } from "@/lib/auth";
 import { createOpenCartOrder } from "@/lib/orderService";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
     const sessionUser = getSessionUser();
+    if (!sessionUser) {
+      return NextResponse.json(
+        { error: "Please sign in to place an order.", requireLogin: true },
+        { status: 401 }
+      );
+    }
+
+    const body = await req.json();
 
     if (!body.customer?.firstname || !body.customer?.email || !body.customer?.address1) {
       return NextResponse.json(
@@ -14,15 +24,18 @@ export async function POST(req: Request) {
       );
     }
 
+    const cartSessionId = cookies().get(CART_SESSION_COOKIE)?.value || undefined;
+
     const order = await createOpenCartOrder({
       customer: {
         ...body.customer,
-        customerId: sessionUser?.customerId || 0,
+        customerId: sessionUser.customerId,
       },
       items: body.items || [],
       paymentMethod: "Cash On Delivery",
       paymentCode: "cod",
       orderStatusId: 2, // Processing
+      cartSessionId,
     });
 
     return NextResponse.json({ ok: true, orderId: order.orderId, total: order.total });
