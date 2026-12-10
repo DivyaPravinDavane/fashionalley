@@ -78,4 +78,20 @@ export function getSessionUser(): SessionUser | null {
   return verifySessionToken(token);
 }
 
+export function getSessionCookieOptions(req?: Request) {
+  const forwardedProto = req?.headers.get("x-forwarded-proto") || "";
+  const isHttps =
+    forwardedProto.split(",")[0].trim().toLowerCase() === "https" ||
+    Boolean(req?.url?.startsWith("https://")) ||
+    process.env.NODE_ENV === "production";
+
+  return {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 14,
+  };
+}
+
 export { SESSION_COOKIE, CART_SESSION_COOKIE };

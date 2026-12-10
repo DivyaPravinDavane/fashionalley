@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ShoppingBag,
   Minus,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { handleOcImageError } from "@/lib/ocImage";
+import { navigateToCheckoutWithHandoff } from "@/lib/checkoutHandoff";
 
 interface CouponSummary {
   couponId: number;
@@ -26,8 +28,10 @@ interface CouponSummary {
 }
 
 export default function CartPage() {
+  const router = useRouter();
   const {
     cart,
+    user,
     cartSubtotal,
     shippingCost,
     discountAmount,
@@ -355,13 +359,19 @@ export default function CartPage() {
                 </div>
               </div>
 
-              <Link
-                href="/checkout"
+              <button
+                type="button"
+                onClick={() =>
+                  void navigateToCheckoutWithHandoff({
+                    isLoggedIn: Boolean(user),
+                    push: (href) => router.push(href),
+                  })
+                }
                 className="w-full py-4 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs font-semibold uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors shadow-soft"
               >
                 <span>Proceed to One-Form Checkout</span>
                 <ArrowRight className="w-4 h-4" />
-              </Link>
+              </button>
             </div>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { getPool } from "@/lib/db";
 import {
   SESSION_COOKIE,
   CART_SESSION_COOKIE,
+  getSessionCookieOptions,
   signSession,
   verifyOpenCartPassword,
 } from "@/lib/auth";
@@ -75,12 +76,7 @@ export async function POST(req: Request) {
     }
 
     const res = NextResponse.json({ user: sessionUser });
-    res.cookies.set(SESSION_COOKIE, signSession(sessionUser), {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 14,
-    });
+    res.cookies.set(SESSION_COOKIE, signSession(sessionUser), getSessionCookieOptions(req));
     return res;
   } catch (err) {
     console.error("Login error:", err);

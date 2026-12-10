@@ -22,6 +22,7 @@ import type { DbProduct } from "@/lib/catalog";
 import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
 import { ProductCarouselRow, LastViewedCarousel } from "@/components/LastViewedCarousel";
+import { navigateToCheckoutWithHandoff } from "@/lib/checkoutHandoff";
 
 export function ProductViewClient({
   product,
@@ -35,6 +36,7 @@ export function ProductViewClient({
   const router = useRouter();
   const {
     cart,
+    user,
     addToCart,
     updateQuantity,
     toggleWishlist,
@@ -190,7 +192,10 @@ export function ProductViewClient({
     } else if (cartItem.quantity > freshStock) {
       updateQuantity(product.productId, freshStock);
     }
-    router.push("/checkout");
+    await navigateToCheckoutWithHandoff({
+      isLoggedIn: Boolean(user),
+      push: (href) => router.push(href),
+    });
   };
 
   const buildConciseSummary = (raw: string): string => {

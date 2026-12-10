@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { RowDataPacket, ResultSetHeader } from "mysql2";
 import { getPool } from "@/lib/db";
-import { getSessionUser, SESSION_COOKIE, signSession } from "@/lib/auth";
+import {
+  getSessionCookieOptions,
+  getSessionUser,
+  SESSION_COOKIE,
+  signSession,
+} from "@/lib/auth";
 
 export async function GET() {
   const user = getSessionUser();
@@ -84,12 +89,7 @@ export async function PUT(req: Request) {
 
     const updatedUser = { ...user, firstname, lastname, telephone };
     const res = NextResponse.json({ ok: true, user: updatedUser });
-    res.cookies.set(SESSION_COOKIE, signSession(updatedUser), {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 14,
-    });
+    res.cookies.set(SESSION_COOKIE, signSession(updatedUser), getSessionCookieOptions(req));
     return res;
   } catch (err) {
     console.error("PUT /api/account/profile error:", err);

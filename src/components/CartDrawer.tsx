@@ -2,14 +2,18 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Trash2, ShoppingBag, ArrowRight, Truck } from "lucide-react";
 import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
+import { navigateToCheckoutWithHandoff } from "@/lib/checkoutHandoff";
 
 export function CartDrawer() {
+  const router = useRouter();
   const {
     cart,
+    user,
     isCartOpen,
     setIsCartOpen,
     removeFromCart,
@@ -209,14 +213,20 @@ export function CartDrawer() {
                   >
                     View Cart &amp; Coupons
                   </Link>
-                  <Link
-                    href="/checkout"
-                    onClick={() => setIsCartOpen(false)}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigateToCheckoutWithHandoff({
+                        isLoggedIn: Boolean(user),
+                        push: (href) => router.push(href),
+                        onBeforeNavigate: () => setIsCartOpen(false),
+                      })
+                    }
                     className="py-3 px-4 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-soft"
                   >
                     <span>Checkout</span>
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+                  </button>
                 </div>
               </div>
             )}

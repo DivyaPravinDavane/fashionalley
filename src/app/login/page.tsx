@@ -10,6 +10,7 @@ function LoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectPath = searchParams.get("redirect") || "/orders";
+  const handoffStatus = searchParams.get("handoff");
 
   const { refreshUser, showToast } = useStore();
   const [email, setEmail] = useState("");
@@ -53,10 +54,16 @@ function LoginInner() {
           </p>
         </div>
 
-        {redirectPath === "/checkout" && (
-          <div className="px-4 py-3 rounded-2xl bg-blush-soft/75 border border-blush text-xs text-espresso text-center">
-            Please sign in or create an account to place your order. Your cart items are saved.
+        {handoffStatus === "expired" ? (
+          <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 text-center">
+            That one-time checkout link has expired or was already used. Please sign in to continue to checkout.
           </div>
+        ) : (
+          redirectPath === "/checkout" && (
+            <div className="px-4 py-3 rounded-2xl bg-blush-soft/75 border border-blush text-xs text-espresso text-center">
+              Please sign in or create an account to place your order. Your cart items are saved.
+            </div>
+          )
         )}
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
