@@ -60,6 +60,18 @@ export interface ShippingConfig {
   flatEnabled: boolean;
   freeTotal: number;
   freeEnabled: boolean;
+  minOrderTotal: number;
+  gstRate: number;
+}
+
+function normalizeCategoryName(raw: string): string {
+  return raw
+    .replace(/\bAcc+esor(?:y|ies)\b/gi, (m) =>
+      m.toLowerCase().endsWith("y") ? "Accessory" : "Accessories"
+    )
+    .replace(/\bHair\s+Clwas\s+Clutches\b/gi, "Hair Claws & Clutches")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export interface IndiaZone {
@@ -271,7 +283,7 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
   ]);
 
   const all: DbCategory[] = rows.map((r) => {
-    const name = decodeHtmlEntities(String(r.name || ""));
+    const name = normalizeCategoryName(decodeHtmlEntities(String(r.name || "")));
     return {
       categoryId: Number(r.category_id),
       parentId: Number(r.parent_id),
@@ -295,7 +307,7 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
   for (const cat of all) {
     if (cat.parentId === 0) {
       roots.push(cat);
-    } else {
+    } else if (cat.productCount > 0) {
       const parent = map.get(cat.parentId);
       if (parent) {
         parent.subcategories = parent.subcategories || [];
@@ -303,7 +315,7 @@ export async function getCategoriesTree(): Promise<DbCategory[]> {
       }
     }
   }
-  return roots;
+  return roots.filter((c) => c.productCount > 0 || (c.subcategories && c.subcategories.length > 0));
 }
 
 export async function getHomeBanners(): Promise<DbBannerSlide[]> {
@@ -635,22 +647,24 @@ export async function getCategoryPageData(
     [categoryId]
   );
 
-  const subcategories: DbCategory[] = subRows.map((r) => {
-    const name = decodeHtmlEntities(String(r.name || ""));
-    return {
-      categoryId: Number(r.category_id),
-      parentId: Number(r.parent_id),
-      name,
-      image: resolveCategoryRowImage(
+  const subcategories: DbCategory[] = subRows
+    .map((r) => {
+      const name = normalizeCategoryName(decodeHtmlEntities(String(r.name || "")));
+      return {
+        categoryId: Number(r.category_id),
+        parentId: Number(r.parent_id),
         name,
-        r.image,
-        r.fallback_image,
-        r.fallback_product_name,
-        sizes
-      ),
-      productCount: Number(r.product_count || 0),
-    };
-  });
+        image: resolveCategoryRowImage(
+          name,
+          r.image,
+          r.fallback_image,
+          r.fallback_product_name,
+          sizes
+        ),
+        productCount: Number(r.product_count || 0),
+      };
+    })
+    .filter((sub) => sub.productCount > 0);
 
   // Price conditions
   const params: (number | string)[] = [categoryId];
@@ -841,6 +855,54 @@ export async function getProductDetail(productId: number) {
   };
 }
 
+const SEARCH_SYNONYM_GROUPS: string[][] = [
+  ["scrunchy", "scrunchie", "scrunchies", "scrunchi", "scrunch"],
+  ["claw", "claws", "clwa", "clwas", "clutch", "clutches", "clutcher", "clutchers"],
+  ["tictac", "tic-tac", "tiktac", "tik-tac"],
+  ["hairband", "hairbands", "headband", "headbands", "band", "bands"],
+  ["rubberband", "rubberbands", "rubber"],
+  ["hairpin", "hairpins", "pin", "pins", "bobby"],
+  ["hairclip", "hairclips", "clip", "clips"],
+  ["bead", "beads", "beat", "beats"],
+  ["piece", "pieces", "peace", "pc", "pcs"],
+  ["bow", "bows", "ribbon", "ribbons"],
+  ["juda", "bun", "buns", "extension", "extensions"],
+  ["accessory", "accessories", "acccesories", "accesories"],
+  ["gift", "combo", "combos", "set", "sets", "hamper"],
+];
+
+function expandSearchToken(token: string): string[] {
+  const lower = token.toLowerCase().trim();
+  const variants = new Set<string>([lower]);
+
+  // Basic English plural / singular / -y <-> -ies stemming
+  if (lower.length >= 4 && lower.endsWith("ies")) {
+    variants.add(lower.slice(0, -3) + "y");
+    variants.add(lower.slice(0, -3) + "ie");
+    variants.add(lower.slice(0, -3) + "i");
+  } else if (lower.length >= 4 && lower.endsWith("y")) {
+    variants.add(lower.slice(0, -1) + "ie");
+    variants.add(lower.slice(0, -1) + "ies");
+    variants.add(lower.slice(0, -1) + "i");
+  } else if (lower.length >= 4 && lower.endsWith("es")) {
+    variants.add(lower.slice(0, -2));
+    variants.add(lower.slice(0, -1));
+  } else if (lower.length >= 4 && lower.endsWith("s")) {
+    variants.add(lower.slice(0, -1));
+  } else if (lower.length >= 4 && lower.endsWith("ie")) {
+    variants.add(lower + "s");
+    variants.add(lower.slice(0, -2) + "y");
+  }
+
+  for (const group of SEARCH_SYNONYM_GROUPS) {
+    if (group.includes(lower)) {
+      for (const syn of group) variants.add(syn);
+    }
+  }
+
+  return Array.from(variants).filter((v) => v.length >= 2);
+}
+
 export async function searchProducts(query: string, page = 1, limit = 24) {
   const pool = getPool();
   const q = query.trim();
@@ -851,16 +913,47 @@ export async function searchProducts(query: string, page = 1, limit = 24) {
     return { products: latest, total: latest.length, page: 1, totalPages: 1 };
   }
 
-  const like = `%${q}%`;
+  const rawTokens = q
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 1)
+    .slice(0, 6);
+
+  const tokenClauses: string[] = [];
+  const tokenParams: string[] = [];
+
+  for (const tok of rawTokens) {
+    const variants = expandSearchToken(tok);
+    const orParts: string[] = [];
+    for (const v of variants) {
+      const likeV = `%${v}%`;
+      orParts.push(
+        "LOWER(pd.name) LIKE ? OR LOWER(p.model) LIKE ? OR LOWER(pd.tag) LIKE ? OR LOWER(pd.description) LIKE ?"
+      );
+      tokenParams.push(likeV, likeV, likeV, likeV);
+    }
+    if (orParts.length > 0) {
+      tokenClauses.push(`(${orParts.join(" OR ")})`);
+    }
+  }
+
+  const fullLike = `%${q.toLowerCase()}%`;
+  const whereMatch =
+    tokenClauses.length > 0
+      ? tokenClauses.join(" AND ")
+      : "(LOWER(pd.name) LIKE ? OR LOWER(p.model) LIKE ?)";
+  const whereParams =
+    tokenClauses.length > 0 ? tokenParams : [fullLike, fullLike];
+
   const [[countRow]] = await pool.query<RowDataPacket[]>(
     `
     SELECT COUNT(*) as total
     FROM oc_product p
     JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-    WHERE p.status = 1 AND p.price > 0
-      AND (pd.name LIKE ? OR p.model LIKE ? OR pd.tag LIKE ? OR pd.description LIKE ?)
+    WHERE p.status = 1 AND p.price > 0 AND UPPER(p.model) != 'TEST102'
+      AND (${whereMatch})
     `,
-    [like, like, like, like]
+    whereParams
   );
 
   const [sizes, [rows]] = await Promise.all([
@@ -879,12 +972,12 @@ export async function searchProducts(query: string, page = 1, limit = 24) {
         ) AS special_price
       FROM oc_product p
       JOIN oc_product_description pd ON p.product_id = pd.product_id AND pd.language_id = 1
-      WHERE p.status = 1 AND p.price > 0
-        AND (pd.name LIKE ? OR p.model LIKE ? OR pd.tag LIKE ? OR pd.description LIKE ?)
-      ORDER BY (pd.name LIKE ?) DESC, p.product_id DESC
+      WHERE p.status = 1 AND p.price > 0 AND UPPER(p.model) != 'TEST102'
+        AND (${whereMatch})
+      ORDER BY (LOWER(p.model) = ?) DESC, (LOWER(p.model) LIKE ?) DESC, (LOWER(pd.name) LIKE ?) DESC, p.quantity DESC, p.product_id DESC
       LIMIT ? OFFSET ?
       `,
-      [like, like, like, like, like, limit, offset]
+      [...whereParams, q.toLowerCase(), fullLike, fullLike, limit, offset]
     ),
   ]);
 
@@ -903,7 +996,7 @@ export async function getAllInformationPages(): Promise<DbInformationPage[]> {
     SELECT i.information_id, id.title, id.description
     FROM oc_information i
     JOIN oc_information_description id ON i.information_id = id.information_id AND id.language_id = 1
-    WHERE i.status = 1
+    WHERE i.status = 1 AND i.information_id != 6
     ORDER BY i.sort_order ASC, i.information_id ASC
   `);
   return rows.map((r) => ({
@@ -935,18 +1028,43 @@ export async function getInformationPage(id: number): Promise<DbInformationPage 
 
 export async function getShippingConfig(): Promise<ShippingConfig> {
   const pool = getPool();
-  const [rows] = await pool.query<RowDataPacket[]>(`
-    SELECT \`key\`, \`value\`
-    FROM oc_setting
-    WHERE \`key\` IN ('shipping_flat_cost', 'shipping_flat_status', 'shipping_free_total', 'shipping_free_status')
-  `);
+  const [[rows], [taxRows]] = await Promise.all([
+    pool.query<RowDataPacket[]>(`
+      SELECT \`key\`, \`value\`
+      FROM oc_setting
+      WHERE \`key\` IN (
+        'shipping_flat_cost',
+        'shipping_flat_status',
+        'shipping_free_total',
+        'shipping_free_status',
+        'config_min_order_total',
+        'fa_min_order_total'
+      )
+    `),
+    pool
+      .query<RowDataPacket[]>(
+        `SELECT rate FROM oc_tax_rate WHERE tax_rate_id = 89 OR LOWER(name) LIKE '%gst5%' LIMIT 1`
+      )
+      .catch(() => [[] as RowDataPacket[]]),
+  ]);
+
   const map: Record<string, string> = {};
   for (const r of rows) map[String(r.key)] = String(r.value || "");
+
+  const envMin = Number(process.env.MIN_ORDER_TOTAL || 0);
+  const dbMin = Number(map.config_min_order_total || map.fa_min_order_total || 0);
+  const minOrderTotal = dbMin > 0 ? dbMin : envMin > 0 ? envMin : 3000;
+
+  const dbGst = Number(taxRows[0]?.rate || 0);
+  const gstRate = dbGst > 0 ? dbGst : 5;
+
   return {
     flatCost: Number(map.shipping_flat_cost || 300),
     flatEnabled: map.shipping_flat_status !== "0",
     freeTotal: Number(map.shipping_free_total || 10000),
     freeEnabled: map.shipping_free_status !== "0",
+    minOrderTotal,
+    gstRate,
   };
 }
 

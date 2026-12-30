@@ -54,6 +54,11 @@ interface StoreContextValue {
   syncProductStock: (productId: number, fallbackStock?: number) => Promise<number>;
   cartCount: number;
   cartSubtotal: number;
+  gstRate: number;
+  gstAmount: number;
+  minOrderTotal: number;
+  meetsMinOrder: boolean;
+  amountToMinOrder: number;
   shippingCost: number;
   discountAmount: number;
   cartTotal: number;
@@ -74,6 +79,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     flatEnabled: true,
     freeTotal: 10000,
     freeEnabled: true,
+    minOrderTotal: 3000,
+    gstRate: 5,
   });
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
@@ -407,6 +414,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const discountAmount = appliedCoupon
     ? Math.min(cartSubtotal, appliedCoupon.discountAmount)
     : 0;
+  const taxableAmount = Math.max(0, cartSubtotal - discountAmount);
+  const gstRate = shippingConfig.gstRate || 5;
+  const gstAmount =
+    cart.length === 0 ? 0 : Math.round(taxableAmount * (gstRate / 100));
+  const minOrderTotal = shippingConfig.minOrderTotal || 3000;
+  const meetsMinOrder = cartSubtotal >= minOrderTotal;
+  const amountToMinOrder = Math.max(0, minOrderTotal - cartSubtotal);
+
   const shippingCost =
     cart.length === 0
       ? 0
@@ -417,7 +432,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ? shippingConfig.flatCost
           : 0;
 
-  const cartTotal = Math.max(0, cartSubtotal - discountAmount + shippingCost);
+  const cartTotal =
+    cart.length === 0 ? 0 : Math.max(0, taxableAmount + gstAmount + shippingCost);
 
   return (
     <StoreContext.Provider
@@ -451,6 +467,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         syncProductStock,
         cartCount,
         cartSubtotal,
+        gstRate,
+        gstAmount,
+        minOrderTotal,
+        meetsMinOrder,
+        amountToMinOrder,
         shippingCost,
         discountAmount,
         cartTotal,

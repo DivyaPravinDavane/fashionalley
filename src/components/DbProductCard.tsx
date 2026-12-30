@@ -12,6 +12,12 @@ function formatINR(amount: number): string {
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;
 }
 
+function extractPackLabel(name: string): string | null {
+  const m = name.match(/\bpack\s+of\s+\d+(?:\s*(?:pcs?|pieces?|sets?|cards?|pairs?))?\b/i);
+  if (!m) return null;
+  return m[0].replace(/\s+/g, " ").trim();
+}
+
 export function DbProductCard({
   product,
   index = 0,
@@ -41,6 +47,7 @@ export function DbProductCard({
     : Math.min(cartItem ? cartItem.quantity : selectedQty, maxStock);
   const wishlisted = isWishlisted(product.productId);
   const notice = stockNotices[product.productId];
+  const packLabel = extractPackLabel(product.name);
 
   useEffect(() => {
     if (maxStock > 0 && selectedQty > maxStock) {
@@ -185,10 +192,16 @@ export function DbProductCard({
                   </span>
                 )}
             </div>
-            {product.model && (
-              <span className="hidden sm:inline text-[10px] text-cocoa/55 uppercase tracking-wider">
-                {product.model}
+            {packLabel ? (
+              <span className="inline-flex px-2 py-0.5 rounded-full bg-blush-soft/80 text-[10px] font-semibold text-espresso">
+                {packLabel}
               </span>
+            ) : (
+              product.model && (
+                <span className="hidden sm:inline text-[10px] text-cocoa/55 uppercase tracking-wider">
+                  {product.model}
+                </span>
+              )
             )}
           </div>
 

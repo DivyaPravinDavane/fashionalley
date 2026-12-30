@@ -94,6 +94,15 @@ function LoginInner() {
             className="w-full px-4 py-3 rounded-xl bg-ivory border border-blush text-sm text-espresso focus:outline-none focus:border-espresso"
           />
 
+          <div className="flex justify-end -mt-1">
+            <Link
+              href="/forgot-password"
+              className="text-xs font-medium text-espresso/80 hover:text-espresso underline underline-offset-2"
+            >
+              Forgot Password?
+            </Link>
+          </div>
+
           {error && (
             <p className="text-xs text-rose-700 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200">
               {error}

@@ -132,6 +132,18 @@ export async function calculateOrderTotals(
   }
 
   const shipCfg = await getShippingConfig();
+  const minOrderTotal = shipCfg.minOrderTotal || 3000;
+  if (subtotal < minOrderTotal) {
+    const remaining = minOrderTotal - subtotal;
+    throw new Error(
+      `Minimum order amount is ₹${minOrderTotal.toLocaleString("en-IN")}. Please add ₹${remaining.toLocaleString("en-IN")} more to proceed.`
+    );
+  }
+
+  const taxableAmount = Math.max(0, subtotal - discount);
+  const gstRate = shipCfg.gstRate || 5;
+  const gstAmount = Math.round(taxableAmount * (gstRate / 100));
+
   let shippingCost = shipCfg.flatEnabled ? shipCfg.flatCost : 0;
   if (
     (shipCfg.freeEnabled && subtotal >= shipCfg.freeTotal) ||
@@ -140,13 +152,17 @@ export async function calculateOrderTotals(
     shippingCost = 0;
   }
 
-  const total = Math.max(1, subtotal - discount + shippingCost);
+  const total = Math.max(1, taxableAmount + gstAmount + shippingCost);
 
   return {
     lineItems,
     subtotal,
     discount,
+    taxableAmount,
+    gstRate,
+    gstAmount,
     shippingCost,
+    minOrderTotal,
     total,
     appliedCoupon,
   };
@@ -320,6 +336,12 @@ export async function createOpenCartOrder(params: {
         totals.shippingCost,
       ]
     );
+    if (totals.gstAmount > 0) {
+      await conn.query(
+        `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'tax', ?, ?, 4)`,
+        [orderId, `GST (${totals.gstRate}%)`, totals.gstAmount]
+      );
+    }
     await conn.query(
       `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'total', 'Total', ?, 9)`,
       [orderId, totals.total]
@@ -501,6 +523,12 @@ export async function createPendingRazorpayOrder(params: {
         totals.shippingCost,
       ]
     );
+    if (totals.gstAmount > 0) {
+      await conn.query(
+        `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'tax', ?, ?, 4)`,
+        [orderId, `GST (${totals.gstRate}%)`, totals.gstAmount]
+      );
+    }
     await conn.query(
       `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'total', 'Total', ?, 9)`,
       [orderId, totals.total]

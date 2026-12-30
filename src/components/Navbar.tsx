@@ -20,7 +20,6 @@ import {
   ChevronRight,
   Instagram,
   Facebook,
-  Youtube,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { handleOcImageError } from "@/lib/ocImage";
@@ -555,7 +554,7 @@ export function Navbar({
                   </p>
                   <div className="flex items-center gap-2.5">
                     <a
-                      href="https://www.instagram.com/fashion_alley14/"
+                      href="https://www.instagram.com/officialfashionalley/"
                       target="_blank"
                       rel="noreferrer"
                       aria-label="Instagram"
@@ -571,15 +570,6 @@ export function Navbar({
                       className="w-9 h-9 rounded-full bg-white border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
                     >
                       <Facebook className="w-4 h-4" />
-                    </a>
-                    <a
-                      href="https://fashionalley.co.in/#"
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label="YouTube"
-                      className="w-9 h-9 rounded-full bg-white border border-blush/70 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory transition-colors shadow-xs"
-                    >
-                      <Youtube className="w-4 h-4" />
                     </a>
                   </div>
                 </div>

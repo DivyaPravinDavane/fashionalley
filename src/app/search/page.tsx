@@ -16,19 +16,19 @@ export default async function SearchPage({
   const data = await searchProducts(q, page, 24);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 lg:py-14">
-      <div className="max-w-2xl mx-auto text-center mb-10">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-espresso/65">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-10 lg:py-14">
+      <div className="max-w-2xl mx-auto text-center mb-6 sm:mb-10">
+        <span className="hidden sm:inline text-[11px] font-semibold uppercase tracking-[0.22em] text-espresso/65">
           SEARCH CATALOG
         </span>
-        <h1 className="mt-2 font-serif text-3xl sm:text-4xl text-espresso">
+        <h1 className="sm:mt-2 font-serif text-2xl sm:text-4xl text-espresso">
           {q ? `Results for "${q}"` : "Explore All Products"}
         </h1>
 
         <form
           action="/search"
           method="GET"
-          className="mt-6 flex items-center bg-white rounded-full p-1.5 border border-blush shadow-card"
+          className="mt-3 sm:mt-6 flex items-center bg-white rounded-full p-1 sm:p-1.5 border border-blush shadow-card"
         >
           <Search className="w-4 h-4 text-espresso/60 ml-4 shrink-0" />
           <input

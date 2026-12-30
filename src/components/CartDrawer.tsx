@@ -4,10 +4,11 @@ import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { X, Trash2, ShoppingBag, ArrowRight, Truck } from "lucide-react";
+import { X, Trash2, ShoppingBag, ArrowRight } from "lucide-react";
 import { handleOcImageError } from "@/lib/ocImage";
 import { useStore } from "@/context/StoreContext";
 import { navigateToCheckoutWithHandoff } from "@/lib/checkoutHandoff";
+import { CartProgressBar } from "@/components/CartProgressBar";
 
 export function CartDrawer() {
   const router = useRouter();
@@ -18,6 +19,11 @@ export function CartDrawer() {
     setIsCartOpen,
     removeFromCart,
     cartSubtotal,
+    gstRate,
+    gstAmount,
+    minOrderTotal,
+    meetsMinOrder,
+    amountToMinOrder,
     shippingCost,
     discountAmount,
     cartTotal,
@@ -26,10 +32,6 @@ export function CartDrawer() {
     stockByProductId,
     stockNotices,
   } = useStore();
-
-  const freeThreshold = shippingConfig.freeTotal || 10000;
-  const remaining = Math.max(0, freeThreshold - cartSubtotal);
-  const progress = Math.min(100, Math.round((cartSubtotal / freeThreshold) * 100));
 
   return (
     <AnimatePresence>
@@ -67,22 +69,13 @@ export function CartDrawer() {
               </button>
             </div>
 
-            {shippingConfig.freeEnabled && (
-              <div className="px-6 py-3 bg-blush-soft/75 border-b border-blush/50">
-                <p className="text-xs font-medium text-espresso flex items-center justify-center gap-1.5 mb-2">
-                  <Truck className="w-3.5 h-3.5" />
-                  {remaining === 0
-                    ? "Free Shipping unlocked!"
-                    : `Add ₹${remaining.toLocaleString("en-IN")} more for Free Shipping`}
-                </p>
-                <div className="w-full h-1.5 bg-white/80 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-espresso rounded-full transition-all duration-300"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-              </div>
-            )}
+            <CartProgressBar
+              subtotal={cartSubtotal}
+              minOrderTotal={minOrderTotal}
+              freeTotal={shippingConfig.freeTotal || 10000}
+              freeEnabled={shippingConfig.freeEnabled}
+              compact
+            />
 
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
               {cart.length === 0 ? (
@@ -191,6 +184,10 @@ export function CartDrawer() {
                     </div>
                   )}
                   <div className="flex justify-between">
+                    <span>GST ({gstRate}%)</span>
+                    <span>₹{gstAmount.toLocaleString("en-IN")}</span>
+                  </div>
+                  <div className="flex justify-between">
                     <span>Shipping</span>
                     <span>
                       {shippingCost === 0
@@ -211,10 +208,11 @@ export function CartDrawer() {
                     onClick={() => setIsCartOpen(false)}
                     className="py-3 px-4 rounded-full bg-blush-soft hover:bg-blush text-espresso text-xs font-semibold text-center transition-colors"
                   >
-                    View Cart &amp; Coupons
+                    View Cart
                   </Link>
                   <button
                     type="button"
+                    disabled={!meetsMinOrder}
                     onClick={() =>
                       void navigateToCheckoutWithHandoff({
                         isLoggedIn: Boolean(user),
@@ -222,10 +220,14 @@ export function CartDrawer() {
                         onBeforeNavigate: () => setIsCartOpen(false),
                       })
                     }
-                    className="py-3 px-4 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-soft"
+                    className="py-3 px-4 rounded-full bg-espresso hover:bg-cocoa disabled:bg-cocoa/35 disabled:cursor-not-allowed text-ivory text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-soft"
                   >
-                    <span>Checkout</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>
+                      {meetsMinOrder
+                        ? "Checkout"
+                        : `Add ₹${amountToMinOrder.toLocaleString("en-IN")} more`}
+                    </span>
+                    {meetsMinOrder && <ArrowRight className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>

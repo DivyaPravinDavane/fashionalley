@@ -64,20 +64,31 @@ export async function POST(req: Request) {
 
     const customerId = custRes.insertId;
 
-    // Optional address insert if provided
-    if (body.address1 && body.city) {
+    // Save address/state/company/GSTIN whenever provided
+    const companyName = String(body.company || "").trim().slice(0, 60);
+    const gstNumber = String(body.gstNumber || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 15);
+    const zoneId = Number(body.zoneId || 0);
+
+    if (body.address1 || body.city || zoneId > 0 || companyName || gstNumber) {
+      const addressCustomField = JSON.stringify({ "2": gstNumber });
       const [addrRes] = await pool.query<ResultSetHeader>(
         `INSERT INTO oc_address (
           customer_id, firstname, lastname, company, address_1, address_2, city, postcode, country_id, zone_id, custom_field
-        ) VALUES (?, ?, ?, '', ?, '', ?, ?, 99, ?, '[]')`,
+        ) VALUES (?, ?, ?, ?, ?, '', ?, ?, 99, ?, ?)`,
         [
           customerId,
           firstname.slice(0, 32),
           (lastname || ".").slice(0, 32),
-          String(body.address1).slice(0, 128),
-          String(body.city).slice(0, 128),
+          companyName,
+          String(body.address1 || "").slice(0, 128),
+          String(body.city || "").slice(0, 128),
           String(body.postcode || "").slice(0, 10),
-          Number(body.zoneId || 0),
+          zoneId,
+          addressCustomField,
         ]
       );
       await pool.query(`UPDATE oc_customer SET address_id = ? WHERE customer_id = ?`, [

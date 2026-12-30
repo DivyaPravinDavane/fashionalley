@@ -54,6 +54,11 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     cart,
     user,
     cartSubtotal,
+    gstRate,
+    gstAmount,
+    minOrderTotal,
+    meetsMinOrder,
+    amountToMinOrder,
     discountAmount,
     shippingCost,
     cartTotal,
@@ -132,6 +137,13 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     }
     if (cart.length === 0) {
       setErrorMsg("Your cart is empty.");
+      return;
+    }
+
+    if (!meetsMinOrder) {
+      setErrorMsg(
+        `Minimum order value is ₹${minOrderTotal.toLocaleString("en-IN")}. Please add ₹${amountToMinOrder.toLocaleString("en-IN")} more to your cart.`
+      );
       return;
     }
 
@@ -356,10 +368,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-espresso/65">
-              ONE-FORM CHECKOUT
+              SECURE CHECKOUT
             </span>
             <h1 className="mt-1 font-serif text-3xl sm:text-4xl text-espresso">
-              Express Checkout
+              Checkout
             </h1>
           </div>
         </div>
@@ -584,6 +596,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
                   </div>
                 )}
                 <div className="flex justify-between text-cocoa/80">
+                  <span>GST ({gstRate}%)</span>
+                  <span>₹{gstAmount.toLocaleString("en-IN")}</span>
+                </div>
+                <div className="flex justify-between text-cocoa/80">
                   <span>Shipping</span>
                   <span>
                     {shippingCost === 0
@@ -597,6 +613,21 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
                 </div>
               </div>
 
+              {!meetsMinOrder && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                  <p className="font-semibold">
+                    Add ₹{amountToMinOrder.toLocaleString("en-IN")} more to meet the ₹
+                    {minOrderTotal.toLocaleString("en-IN")} minimum order.
+                  </p>
+                  <Link
+                    href="/search"
+                    className="inline-block underline font-semibold text-espresso"
+                  >
+                    Continue shopping →
+                  </Link>
+                </div>
+              )}
+
               {errorMsg && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
                   {errorMsg}
@@ -605,8 +636,8 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full py-4 rounded-full bg-espresso hover:bg-cocoa disabled:opacity-60 text-ivory text-xs font-semibold uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors shadow-soft"
+                disabled={submitting || !meetsMinOrder}
+                className="w-full py-4 rounded-full bg-espresso hover:bg-cocoa disabled:opacity-50 disabled:cursor-not-allowed text-ivory text-xs font-semibold uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors shadow-soft"
               >
                 {submitting ? (
                   <>

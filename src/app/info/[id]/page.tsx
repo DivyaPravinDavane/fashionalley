@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ChevronRight,
   Truck,
@@ -16,7 +16,11 @@ import {
   Award,
   Building2,
 } from "lucide-react";
-import { getInformationPage, getAllInformationPages } from "@/lib/catalog";
+import {
+  getInformationPage,
+  getAllInformationPages,
+  getShippingConfig,
+} from "@/lib/catalog";
 import { parseOpenCartInfoHtml } from "@/lib/infoFormatter";
 
 export const dynamic = "force-dynamic";
@@ -137,9 +141,15 @@ export default async function InformationPage({
     notFound();
   }
 
-  const [info, allInfos] = await Promise.all([
+  // Information ID 6 ("Delivery Information") is empty in OpenCart; redirect to Shipping Policy
+  if (id === 6) {
+    redirect("/info/3");
+  }
+
+  const [info, allInfos, shippingCfg] = await Promise.all([
     getInformationPage(id),
     getAllInformationPages(),
+    getShippingConfig(),
   ]);
 
   if (!info) {
@@ -291,6 +301,45 @@ export default async function InformationPage({
 
           {/* Structured Policy Body */}
           <div className="px-6 sm:px-10 py-8 sm:py-10 space-y-8">
+            {/* Shipping Rates & Minimum Order Summary */}
+            {theme === "shipping" && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-4 rounded-2xl bg-ivory/85 border border-blush/60 space-y-1">
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-cocoa/60">
+                    Minimum Order Value
+                  </p>
+                  <p className="font-serif text-lg font-medium text-espresso">
+                    ₹{shippingCfg.minOrderTotal.toLocaleString("en-IN")}
+                  </p>
+                  <p className="text-[11.5px] text-cocoa/75">
+                    Wholesale order minimum (+{shippingCfg.gstRate}% GST)
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-ivory/85 border border-blush/60 space-y-1">
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-cocoa/60">
+                    Standard Shipping
+                  </p>
+                  <p className="font-serif text-lg font-medium text-espresso">
+                    Flat ₹{shippingCfg.flatCost.toLocaleString("en-IN")}
+                  </p>
+                  <p className="text-[11.5px] text-cocoa/75">
+                    On orders below ₹{shippingCfg.freeTotal.toLocaleString("en-IN")}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-emerald-50/75 border border-emerald-200/80 space-y-1">
+                  <p className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-emerald-800/75">
+                    Free Shipping
+                  </p>
+                  <p className="font-serif text-lg font-medium text-emerald-900">
+                    ₹{shippingCfg.freeTotal.toLocaleString("en-IN")}+
+                  </p>
+                  <p className="text-[11.5px] text-emerald-800/80">
+                    Complimentary pan-India dispatch
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Paragraphs */}
             {structured.paragraphs.length > 0 && (
               <div className="space-y-4">

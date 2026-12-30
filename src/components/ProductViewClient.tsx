@@ -37,6 +37,9 @@ export function ProductViewClient({
   const {
     cart,
     user,
+    cartSubtotal,
+    minOrderTotal,
+    setIsCartOpen,
     addToCart,
     updateQuantity,
     toggleWishlist,
@@ -186,11 +189,18 @@ export function ProductViewClient({
       setProductStockNotice(product.productId, "This item is currently out of stock.");
       return;
     }
+    let projectedSubtotal = cartSubtotal;
     if (!cartItem) {
       const qtyToAdd = Math.min(quantity, freshStock);
       addToCart({ ...product, quantity: freshStock }, qtyToAdd, false);
+      projectedSubtotal += product.effectivePrice * qtyToAdd;
     } else if (cartItem.quantity > freshStock) {
       updateQuantity(product.productId, freshStock);
+      projectedSubtotal += product.effectivePrice * (freshStock - cartItem.quantity);
+    }
+    if (projectedSubtotal < minOrderTotal) {
+      setIsCartOpen(true);
+      return;
     }
     await navigateToCheckoutWithHandoff({
       isLoggedIn: Boolean(user),
@@ -386,7 +396,7 @@ export function ProductViewClient({
                     )}
                 </div>
                 <p className="text-[11px] text-cocoa/60 mt-0.5">
-                  Inclusive of all taxes · Dispatched from Fashion Alley Studio
+                  Exclusive of 5% GST · Dispatched from Fashion Alley Studio
                 </p>
               </div>
             </div>

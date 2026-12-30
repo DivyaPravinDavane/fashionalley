@@ -16,16 +16,7 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { handleOcImageError } from "@/lib/ocImage";
 import { navigateToCheckoutWithHandoff } from "@/lib/checkoutHandoff";
-
-interface CouponSummary {
-  couponId: number;
-  name: string;
-  code: string;
-  type: string;
-  discount: number;
-  freeShipping: boolean;
-  minTotal: number;
-}
+import { CartProgressBar } from "@/components/CartProgressBar";
 
 export default function CartPage() {
   const router = useRouter();
@@ -33,6 +24,11 @@ export default function CartPage() {
     cart,
     user,
     cartSubtotal,
+    gstRate,
+    gstAmount,
+    minOrderTotal,
+    meetsMinOrder,
+    amountToMinOrder,
     shippingCost,
     discountAmount,
     cartTotal,
@@ -54,16 +50,9 @@ export default function CartPage() {
     ok: boolean;
     msg: string;
   } | null>(null);
-  const [availableCoupons, setAvailableCoupons] = useState<CouponSummary[]>([]);
 
   useEffect(() => {
     void refreshCart();
-    fetch("/api/cart/shipping")
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.coupons)) setAvailableCoupons(d.coupons);
-      })
-      .catch(() => {});
   }, [refreshCart]);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
@@ -244,12 +233,19 @@ export default function CartPage() {
             })}
           </div>
 
-          {/* Right: Coupon & Shipping Summary */}
+          {/* Right: Order Summary */}
           <div className="lg:col-span-5 space-y-5">
             <div className="p-6 sm:p-7 rounded-3xl bg-white/90 border border-blush/60 shadow-soft space-y-5">
               <h2 className="font-serif text-2xl text-espresso">
-                Coupon &amp; Shipping Summary
+                Order Summary
               </h2>
+
+              <CartProgressBar
+                subtotal={cartSubtotal}
+                minOrderTotal={minOrderTotal}
+                freeTotal={shippingConfig.freeTotal || 10000}
+                freeEnabled={shippingConfig.freeEnabled}
+              />
 
               {/* Coupon Form */}
               <div className="space-y-2.5">
@@ -260,7 +256,7 @@ export default function CartPage() {
                       type="text"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value)}
-                      placeholder="Enter coupon code"
+                      placeholder="Have a coupon code?"
                       className="w-full bg-transparent text-xs text-espresso placeholder:text-cocoa/45 focus:outline-none"
                     />
                   </div>
@@ -291,43 +287,24 @@ export default function CartPage() {
                 {couponFeedback && !couponFeedback.ok && (
                   <p className="text-xs text-rose-700 px-1">{couponFeedback.msg}</p>
                 )}
-
-                {availableCoupons.length > 0 && (
-                  <div className="pt-1">
-                    <p className="text-[11px] text-cocoa/60 mb-1.5">
-                      Available DB Coupons:
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {availableCoupons.map((c) => (
-                        <button
-                          key={c.couponId}
-                          type="button"
-                          onClick={() => setCouponInput(c.code)}
-                          className="px-2.5 py-1 rounded-full bg-blush-soft/70 hover:bg-blush text-[11px] font-medium text-espresso"
-                        >
-                          {c.code}
-                          {c.minTotal > 0 ? ` (Min ₹${c.minTotal.toLocaleString("en-IN")})` : ""}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
 
-              {/* Shipping Rates Box */}
+              {/* Order & Shipping Info Box */}
               <div className="p-4 rounded-2xl bg-blush-soft/65 border border-blush text-xs space-y-1.5">
                 <div className="flex items-center gap-2 font-semibold text-espresso">
                   <Truck className="w-4 h-4" />
-                  <span>Shipping Rates</span>
+                  <span>Shipping &amp; Order Policy</span>
                 </div>
-                <p className="text-cocoa/80">
-                  • Flat Shipping Rate: ₹{shippingConfig.flatCost.toLocaleString("en-IN")}
+                <p className="text-cocoa/80 leading-relaxed">
+                  • Minimum Order Value: ₹{minOrderTotal.toLocaleString("en-IN")}
+                  <br />• Flat Shipping Rate: ₹{shippingConfig.flatCost.toLocaleString("en-IN")}
                   {shippingConfig.freeEnabled && (
                     <>
                       <br />• Free Shipping on orders ₹
                       {shippingConfig.freeTotal.toLocaleString("en-IN")}+
                     </>
                   )}
+                  <br />• {gstRate}% GST applies on taxable order value
                 </p>
               </div>
 
@@ -346,6 +323,12 @@ export default function CartPage() {
                   </div>
                 )}
                 <div className="flex justify-between text-cocoa/80">
+                  <span>GST ({gstRate}%)</span>
+                  <span className="font-medium text-espresso">
+                    ₹{gstAmount.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex justify-between text-cocoa/80">
                   <span>Shipping</span>
                   <span className="font-medium text-espresso">
                     {shippingCost === 0
@@ -361,16 +344,21 @@ export default function CartPage() {
 
               <button
                 type="button"
+                disabled={!meetsMinOrder}
                 onClick={() =>
                   void navigateToCheckoutWithHandoff({
                     isLoggedIn: Boolean(user),
                     push: (href) => router.push(href),
                   })
                 }
-                className="w-full py-4 rounded-full bg-espresso hover:bg-cocoa text-ivory text-xs font-semibold uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors shadow-soft"
+                className="w-full py-4 rounded-full bg-espresso hover:bg-cocoa disabled:bg-cocoa/35 disabled:cursor-not-allowed text-ivory text-xs font-semibold uppercase tracking-[0.14em] flex items-center justify-center gap-2 transition-colors shadow-soft"
               >
-                <span>Proceed to One-Form Checkout</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>
+                  {meetsMinOrder
+                    ? "Checkout"
+                    : `Add ₹${amountToMinOrder.toLocaleString("en-IN")} more to Checkout`}
+                </span>
+                {meetsMinOrder && <ArrowRight className="w-4 h-4" />}
               </button>
             </div>
           </div>

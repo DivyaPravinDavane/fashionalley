@@ -1,25 +1,28 @@
 import { NextResponse } from "next/server";
-import { getShippingConfig, getActiveCouponsList } from "@/lib/catalog";
+import { getShippingConfig } from "@/lib/catalog";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET() {
   try {
-    const [shipping, coupons] = await Promise.all([
-      getShippingConfig(),
-      getActiveCouponsList(),
-    ]);
+    const shipping = await getShippingConfig();
     return NextResponse.json(
-      { shipping, coupons },
+      { shipping },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err) {
     console.error("Shipping config error:", err);
     return NextResponse.json(
       {
-        shipping: { flatCost: 300, flatEnabled: true, freeTotal: 10000, freeEnabled: true },
-        coupons: [],
+        shipping: {
+          flatCost: 300,
+          flatEnabled: true,
+          freeTotal: 10000,
+          freeEnabled: true,
+          minOrderTotal: 3000,
+          gstRate: 5,
+        },
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );

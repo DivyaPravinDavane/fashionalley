@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   Gem,
   Instagram,
-  Youtube,
   Facebook,
   ShieldCheck,
   Truck,
@@ -93,7 +92,7 @@ export function Footer({
             {/* Social Pills */}
             <div className="mt-6 flex items-center gap-2.5">
               <a
-                href="https://www.instagram.com/fashion_alley14/"
+                href="https://www.instagram.com/officialfashionalley/"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Instagram"
@@ -109,15 +108,6 @@ export function Footer({
                 className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs"
               >
                 <Facebook className="w-4 h-4" />
-              </a>
-              <a
-                href="https://fashionalley.co.in/#"
-                target="_blank"
-                rel="noreferrer"
-                aria-label="YouTube"
-                className="w-9 h-9 rounded-full bg-ivory/90 border border-blush/60 flex items-center justify-center text-espresso hover:bg-espresso hover:text-ivory hover:-translate-y-0.5 transition-all shadow-xs"
-              >
-                <Youtube className="w-4 h-4" />
               </a>
             </div>
           </div>
