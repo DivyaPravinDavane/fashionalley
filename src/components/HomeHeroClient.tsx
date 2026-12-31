@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, ArrowRight } from "lucide-react";
-import type { DbProduct } from "@/lib/catalog";
+import type { DbHeroBannerSlide, DbProduct } from "@/lib/catalog";
 import { handleOcImageError } from "@/lib/ocImage";
 
 interface HeroSlide {
@@ -21,7 +21,7 @@ interface HeroSlide {
   archPosition: string;
 }
 
-const SLIDES: HeroSlide[] = [
+const DEFAULT_SLIDES: HeroSlide[] = [
   {
     id: "everyday-sparkle",
     tag: "NEW SEASON · FASHION ALLEY",
@@ -66,23 +66,78 @@ const SLIDES: HeroSlide[] = [
   },
 ];
 
+function splitBannerTitle(rawTitle: string): { line1: string; italic: string } {
+  const clean = rawTitle.trim();
+  if (!clean) return { line1: "", italic: "" };
+
+  // 1. Explicit "|" separator (e.g. "Effortless grace, | styled for you.")
+  if (clean.includes("|")) {
+    const [first, ...rest] = clean.split("|");
+    return { line1: first.trim(), italic: rest.join(" ").trim() };
+  }
+
+  // 2. Comma split (e.g. "Effortless grace, styled for you.")
+  const commaIdx = clean.indexOf(",");
+  if (commaIdx > 0 && commaIdx < clean.length - 1) {
+    return {
+      line1: clean.slice(0, commaIdx + 1).trim(),
+      italic: clean.slice(commaIdx + 1).trim(),
+    };
+  }
+
+  // 3. Multi-word split into two balanced lines (line 1 normal serif, line 2 italic serif)
+  const words = clean.split(/\s+/);
+  if (words.length >= 3) {
+    const mid = Math.ceil(words.length / 2);
+    return {
+      line1: words.slice(0, mid).join(" "),
+      italic: words.slice(mid).join(" "),
+    };
+  }
+
+  return { line1: clean, italic: "" };
+}
+
 export function HomeHeroClient({
   featuredProducts,
+  bannerSlides = [],
 }: {
   featuredProducts: DbProduct[];
+  bannerSlides?: DbHeroBannerSlide[];
 }) {
+  const slides: HeroSlide[] =
+    bannerSlides.length > 0
+      ? bannerSlides.map((b, idx) => {
+          const base = DEFAULT_SLIDES[idx % DEFAULT_SLIDES.length];
+          const { line1, italic } = splitBannerTitle(b.title);
+          const safeLink =
+            b.link && (b.link.startsWith("/") || b.link.startsWith("http"))
+              ? b.link
+              : base.ctaHref;
+          return {
+            ...base,
+            id: `oc-banner-${b.bannerImageId}`,
+            titleLine1: line1 || base.titleLine1,
+            titleItalic: line1 ? italic : base.titleItalic,
+            ctaHref: safeLink,
+            archImage: b.image || base.archImage,
+          };
+        })
+      : DEFAULT_SLIDES;
+
   const [active, setActive] = useState(0);
 
   useEffect(() => {
+    if (slides.length <= 1) return;
     const t = setInterval(() => {
-      setActive((p) => (p + 1) % SLIDES.length);
+      setActive((p) => (p + 1) % slides.length);
     }, 6500);
     return () => clearInterval(t);
-  }, []);
+  }, [slides.length]);
 
-  const current = SLIDES[active];
-  const cardA = featuredProducts[active * 2] || featuredProducts[0];
-  const cardB = featuredProducts[active * 2 + 1] || featuredProducts[1];
+  const current = slides[active % slides.length] || slides[0];
+  const cardA = featuredProducts[(active % slides.length) * 2] || featuredProducts[0];
+  const cardB = featuredProducts[(active % slides.length) * 2 + 1] || featuredProducts[1];
 
   return (
     <section className="relative w-full overflow-hidden bg-gradient-to-br from-[#FFF9F5] via-[#F7E5E0] to-[#EED2CC] border-b border-blush/50">
@@ -115,10 +170,14 @@ export function HomeHeroClient({
 
               <h1 className="mt-5 font-serif text-4xl sm:text-5xl lg:text-[60px] font-normal text-espresso leading-[1.06] tracking-tight">
                 {current.titleLine1}
-                <br />
-                <span className="italic font-normal text-espresso/95">
-                  {current.titleItalic}
-                </span>
+                {current.titleItalic && (
+                  <>
+                    <br />
+                    <span className="italic font-normal text-espresso/95">
+                      {current.titleItalic}
+                    </span>
+                  </>
+                )}
                 <svg
                   viewBox="0 0 24 24"
                   className="inline-block w-6 h-6 ml-3 -mt-3 text-champagne fill-champagne sparkle-pulse"
@@ -253,7 +312,7 @@ export function HomeHeroClient({
       {/* Controls & Dots */}
       <div className="relative z-20 max-w-7xl mx-auto px-6 sm:px-10 pb-6 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {SLIDES.map((s, idx) => (
+          {slides.map((s, idx) => (
             <button
               key={s.id}
               type="button"
@@ -270,7 +329,7 @@ export function HomeHeroClient({
           <button
             type="button"
             onClick={() =>
-              setActive((p) => (p - 1 + SLIDES.length) % SLIDES.length)
+              setActive((p) => (p - 1 + slides.length) % slides.length)
             }
             aria-label="Previous hero slide"
             className="w-9 h-9 rounded-full bg-white/80 hover:bg-white border border-blush flex items-center justify-center text-espresso shadow-xs transition-colors"
@@ -279,7 +338,7 @@ export function HomeHeroClient({
           </button>
           <button
             type="button"
-            onClick={() => setActive((p) => (p + 1) % SLIDES.length)}
+            onClick={() => setActive((p) => (p + 1) % slides.length)}
             aria-label="Next hero slide"
             className="w-9 h-9 rounded-full bg-white/80 hover:bg-white border border-blush flex items-center justify-center text-espresso shadow-xs transition-colors"
           >

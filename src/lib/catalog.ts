@@ -42,6 +42,14 @@ export interface DbBannerSlide {
   url: string;
 }
 
+export interface DbHeroBannerSlide {
+  bannerImageId: number;
+  title: string;
+  link: string;
+  image: string;
+  sortOrder: number;
+}
+
 export interface DbFeaturedModule {
   moduleId: number;
   name: string;
@@ -1183,4 +1191,33 @@ export async function getActiveCouponsList() {
     freeShipping: Number(r.shipping) === 1,
     minTotal: Number(r.total),
   }));
+}
+
+export async function getHeroBannerSlides(
+  bannerName = "New Site Hero"
+): Promise<DbHeroBannerSlide[]> {
+  const pool = getPool();
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `
+    SELECT bi.banner_image_id, bi.title, bi.link, bi.image, bi.sort_order
+    FROM oc_banner b
+    JOIN oc_banner_image bi ON bi.banner_id = b.banner_id AND bi.language_id = 1
+    WHERE b.status = 1 AND LOWER(b.name) = LOWER(?)
+    ORDER BY bi.sort_order ASC, bi.banner_image_id ASC
+    `,
+    [bannerName]
+  );
+
+  return rows
+    .map((r) => {
+      const rawImg = String(r.image || "").trim();
+      return {
+        bannerImageId: Number(r.banner_image_id),
+        title: decodeHtmlEntities(String(r.title || "")).trim(),
+        link: decodeHtmlEntities(String(r.link || "")).trim(),
+        image: rawImg ? resolveImageUrl(rawImg) : "",
+        sortOrder: Number(r.sort_order || 0),
+      };
+    })
+    .filter((r) => r.title.length > 0);
 }
