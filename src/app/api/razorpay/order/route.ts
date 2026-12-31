@@ -23,6 +23,8 @@ export async function POST(req: Request) {
     const items = Array.isArray(body.items) ? body.items : [];
     const couponCode = body.couponCode ? String(body.couponCode) : undefined;
     const customer = body.customer && typeof body.customer === "object" ? body.customer : null;
+    const existingOrderId = Number(body.opencartOrderId || 0) || undefined;
+    const sessionToken = body.sessionToken ? String(body.sessionToken).trim() : undefined;
 
     const { keyId, keySecret } = await getRazorpayCredentials();
 
@@ -46,6 +48,8 @@ export async function POST(req: Request) {
           couponCode: couponCode || customer.couponCode || "",
         },
         items,
+        existingOrderId,
+        sessionToken,
       });
       opencartOrderId = pending.orderId;
       totals = pending;
@@ -86,7 +90,7 @@ export async function POST(req: Request) {
     }
 
     if (opencartOrderId > 0) {
-      await attachRazorpayOrderId(opencartOrderId, String(rzpData.id));
+      await attachRazorpayOrderId(opencartOrderId, String(rzpData.id), sessionToken);
     }
 
     return NextResponse.json({

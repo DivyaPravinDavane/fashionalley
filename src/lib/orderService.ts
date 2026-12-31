@@ -1,6 +1,11 @@
 import { RowDataPacket, ResultSetHeader } from "mysql2";
 import { getPool } from "./db";
 import { getShippingConfig, validateCouponCode, SITE_URL } from "./catalog";
+import {
+  OC_STATUS,
+  syncCheckoutSessionByOrder,
+  upsertCheckoutSession,
+} from "./checkoutSession";
 
 export interface CheckoutItemInput {
   productId: number;
@@ -27,8 +32,11 @@ export interface CheckoutCustomerInput {
 
 export async function calculateOrderTotals(
   items: CheckoutItemInput[],
-  couponCode?: string
+  couponCode?: string,
+  options?: { enforceMinOrder?: boolean; enforceStock?: boolean }
 ) {
+  const enforceMinOrder = options?.enforceMinOrder ?? true;
+  const enforceStock = options?.enforceStock ?? true;
   const pool = getPool();
   if (!items || items.length === 0) {
     throw new Error("Your cart is empty.");
@@ -89,10 +97,10 @@ export async function calculateOrderTotals(
       const p = prodMap.get(pid);
       if (!p) return null;
       const qty = merged.get(pid) || 1;
-      if (p.subtract && p.stockQty <= 0) {
+      if (enforceStock && p.subtract && p.stockQty <= 0) {
         throw new Error(`"${p.name}" is currently out of stock.`);
       }
-      if (p.subtract && qty > p.stockQty) {
+      if (enforceStock && p.subtract && qty > p.stockQty) {
         throw new Error(`Only ${p.stockQty} left in stock for "${p.name}".`);
       }
       return {
@@ -133,7 +141,7 @@ export async function calculateOrderTotals(
 
   const shipCfg = await getShippingConfig();
   const minOrderTotal = shipCfg.minOrderTotal || 3000;
-  if (subtotal < minOrderTotal) {
+  if (enforceMinOrder && subtotal < minOrderTotal) {
     const remaining = minOrderTotal - subtotal;
     throw new Error(
       `Minimum order amount is ₹${minOrderTotal.toLocaleString("en-IN")}. Please add ₹${remaining.toLocaleString("en-IN")} more to proceed.`
@@ -177,6 +185,8 @@ export async function createOpenCartOrder(params: {
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   cartSessionId?: string;
+  existingOrderId?: number;
+  sessionToken?: string;
 }) {
   const pool = getPool();
   const totals = await calculateOrderTotals(params.items, params.customer.couponCode);
@@ -194,80 +204,164 @@ export async function createOpenCartOrder(params: {
       .slice(0, 20);
     const addressCustomField = JSON.stringify({ "2": gstNumber });
 
-    const [orderRes] = await conn.query<ResultSetHeader>(
-      `
-      INSERT INTO oc_order (
-        invoice_no, invoice_prefix, store_id, store_name, store_url,
-        customer_id, customer_group_id, firstname, lastname, email, telephone, fax, custom_field,
-        payment_firstname, payment_lastname, payment_company, payment_address_1, payment_address_2,
-        payment_city, payment_postcode, payment_country, payment_country_id, payment_zone, payment_zone_id,
-        payment_address_format, payment_custom_field, payment_method, payment_code,
-        shipping_firstname, shipping_lastname, shipping_company, shipping_address_1, shipping_address_2,
-        shipping_city, shipping_postcode, shipping_country, shipping_country_id, shipping_zone, shipping_zone_id,
-        shipping_address_format, shipping_custom_field, shipping_method, shipping_code,
-        comment, awbno, courier_id, total, order_status_id,
-        razorpay_order_id, razorpay_payment_id, affiliate_id, commission, marketing_id, tracking,
-        language_id, currency_id, currency_code, currency_value,
-        ip, forwarded_ip, user_agent, accept_language, date_added, date_modified, payment_id
-      ) VALUES (
-        0, 'FA-2026-', 0, 'Fashion Alley', ?,
-        ?, 1, ?, ?, ?, ?, '', '[]',
-        ?, ?, ?, ?, ?,
-        ?, ?, 'India', 99, ?, ?,
-        '', ?, ?, ?,
-        ?, ?, ?, ?, ?,
-        ?, ?, 'India', 99, ?, ?,
-        '', ?, ?, ?,
-        ?, '', 0, ?, ?,
-        ?, ?, 0, 0, 0, '',
-        1, 1, 'INR', 1.00000000,
-        '127.0.0.1', '', 'NextJS Storefront', 'en-IN', NOW(), NOW(), ?
-      )
-      `,
-      [
-        SITE_URL,
-        c.customerId || 0,
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        c.email.slice(0, 96),
-        c.telephone.slice(0, 32),
+    // Reuse an existing unpaid checkout-visit draft order if present for this customer
+    let orderId = 0;
+    if (params.existingOrderId && params.existingOrderId > 0) {
+      const [[existing]] = await conn.query<RowDataPacket[]>(
+        `SELECT order_id, customer_id, order_status_id, razorpay_payment_id
+         FROM oc_order
+         WHERE order_id = ?
+         LIMIT 1 FOR UPDATE`,
+        [params.existingOrderId]
+      );
+      if (
+        existing &&
+        Number(existing.customer_id) === Number(c.customerId || 0) &&
+        !String(existing.razorpay_payment_id || "").trim() &&
+        ([OC_STATUS.MISSING, OC_STATUS.UNPAID, OC_STATUS.FAILED] as number[]).includes(
+          Number(existing.order_status_id)
+        )
+      ) {
+        orderId = Number(existing.order_id);
+        await conn.query(
+          `
+          UPDATE oc_order SET
+            firstname = ?, lastname = ?, email = ?, telephone = ?,
+            payment_firstname = ?, payment_lastname = ?, payment_company = ?,
+            payment_address_1 = ?, payment_address_2 = ?, payment_city = ?, payment_postcode = ?,
+            payment_zone = ?, payment_zone_id = ?, payment_custom_field = ?,
+            payment_method = ?, payment_code = ?,
+            shipping_firstname = ?, shipping_lastname = ?, shipping_company = ?,
+            shipping_address_1 = ?, shipping_address_2 = ?, shipping_city = ?, shipping_postcode = ?,
+            shipping_zone = ?, shipping_zone_id = ?, shipping_custom_field = ?,
+            shipping_method = ?, shipping_code = ?,
+            comment = ?, total = ?, order_status_id = ?,
+            razorpay_order_id = ?, razorpay_payment_id = ?, payment_id = ?,
+            date_modified = NOW()
+          WHERE order_id = ?
+          `,
+          [
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            c.email.slice(0, 96),
+            c.telephone.slice(0, 32),
 
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        companyName,
-        c.address1.slice(0, 128),
-        (c.address2 || "").slice(0, 128),
-        c.city.slice(0, 128),
-        c.postcode.slice(0, 10),
-        c.zoneName.slice(0, 128),
-        c.zoneId || 0,
-        addressCustomField,
-        params.paymentMethod,
-        params.paymentCode,
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            companyName,
+            c.address1.slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            c.city.slice(0, 128),
+            c.postcode.slice(0, 10),
+            c.zoneName.slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+            params.paymentMethod,
+            params.paymentCode,
 
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        companyName,
-        c.address1.slice(0, 128),
-        (c.address2 || "").slice(0, 128),
-        c.city.slice(0, 128),
-        c.postcode.slice(0, 10),
-        c.zoneName.slice(0, 128),
-        c.zoneId || 0,
-        addressCustomField,
-        totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
-        totals.shippingCost === 0 ? "free.free" : "flat.flat",
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            companyName,
+            c.address1.slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            c.city.slice(0, 128),
+            c.postcode.slice(0, 10),
+            c.zoneName.slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+            totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+            totals.shippingCost === 0 ? "free.free" : "flat.flat",
 
-        c.comment || "",
-        totals.total,
-        params.orderStatusId,
-        params.razorpayOrderId || "",
-        params.razorpayPaymentId || "",
-        params.razorpayPaymentId || "",
-      ]
-    );
+            c.comment || "",
+            totals.total,
+            params.orderStatusId,
+            params.razorpayOrderId || "",
+            params.razorpayPaymentId || "",
+            params.razorpayPaymentId || "",
+            orderId,
+          ]
+        );
+        await conn.query(`DELETE FROM oc_order_product WHERE order_id = ?`, [orderId]);
+        await conn.query(`DELETE FROM oc_order_total WHERE order_id = ?`, [orderId]);
+      }
+    }
 
-    const orderId = orderRes.insertId;
+    if (orderId === 0) {
+      const [orderRes] = await conn.query<ResultSetHeader>(
+        `
+        INSERT INTO oc_order (
+          invoice_no, invoice_prefix, store_id, store_name, store_url,
+          customer_id, customer_group_id, firstname, lastname, email, telephone, fax, custom_field,
+          payment_firstname, payment_lastname, payment_company, payment_address_1, payment_address_2,
+          payment_city, payment_postcode, payment_country, payment_country_id, payment_zone, payment_zone_id,
+          payment_address_format, payment_custom_field, payment_method, payment_code,
+          shipping_firstname, shipping_lastname, shipping_company, shipping_address_1, shipping_address_2,
+          shipping_city, shipping_postcode, shipping_country, shipping_country_id, shipping_zone, shipping_zone_id,
+          shipping_address_format, shipping_custom_field, shipping_method, shipping_code,
+          comment, awbno, courier_id, total, order_status_id,
+          razorpay_order_id, razorpay_payment_id, affiliate_id, commission, marketing_id, tracking,
+          language_id, currency_id, currency_code, currency_value,
+          ip, forwarded_ip, user_agent, accept_language, date_added, date_modified, payment_id
+        ) VALUES (
+          0, 'FA-2026-', 0, 'Fashion Alley', ?,
+          ?, 1, ?, ?, ?, ?, '', '[]',
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, ?, ?,
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, ?, ?,
+          ?, '', 0, ?, ?,
+          ?, ?, 0, 0, 0, '',
+          1, 1, 'INR', 1.00000000,
+          '127.0.0.1', '', 'NextJS Storefront', 'en-IN', NOW(), NOW(), ?
+        )
+        `,
+        [
+          SITE_URL,
+          c.customerId || 0,
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          c.email.slice(0, 96),
+          c.telephone.slice(0, 32),
+
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          companyName,
+          c.address1.slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          c.city.slice(0, 128),
+          c.postcode.slice(0, 10),
+          c.zoneName.slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
+          params.paymentMethod,
+          params.paymentCode,
+
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          companyName,
+          c.address1.slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          c.city.slice(0, 128),
+          c.postcode.slice(0, 10),
+          c.zoneName.slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
+          totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+          totals.shippingCost === 0 ? "free.free" : "flat.flat",
+
+          c.comment || "",
+          totals.total,
+          params.orderStatusId,
+          params.razorpayOrderId || "",
+          params.razorpayPaymentId || "",
+          params.razorpayPaymentId || "",
+        ]
+      );
+
+      orderId = orderRes.insertId;
+    }
 
     // Verify & atomically decrement real-time stock, then insert order products
     for (const item of totals.lineItems) {
@@ -383,6 +477,37 @@ export async function createOpenCartOrder(params: {
     }
 
     await conn.commit();
+
+    // Sync fa_checkout_sessions for phpMyAdmin visibility
+    const isPaidOnline = Boolean(params.razorpayPaymentId);
+    const isCod = params.paymentCode === "cod";
+    await upsertCheckoutSession({
+      sessionToken: params.sessionToken || `ord_${orderId}_${Date.now()}`,
+      customerId: c.customerId || 0,
+      customerName: `${c.firstname} ${c.lastname}`.trim(),
+      email: c.email,
+      telephone: c.telephone,
+      opencartOrderId: orderId,
+      razorpayOrderId: params.razorpayOrderId || "",
+      razorpayPaymentId: params.razorpayPaymentId || "",
+      paymentMethod: params.paymentMethod,
+      paymentStatus: isPaidOnline ? "PAID" : isCod ? "COD_UNPAID" : "NOT_PAID",
+      opencartStatusId: params.orderStatusId,
+      opencartStatusName: isPaidOnline
+        ? "Paid Online"
+        : isCod
+          ? "Processing (COD - Not Paid)"
+          : "Un-Paid",
+      itemCount: totals.lineItems.reduce((sum, i) => sum + i.quantity, 0),
+      cartSubtotal: totals.subtotal,
+      totalAmount: totals.total,
+      statusNote: isPaidOnline
+        ? `Paid online (${params.razorpayPaymentId})`
+        : isCod
+          ? "Cash On Delivery placed — payment to be collected on delivery"
+          : "Order created — not paid",
+    }).catch(() => {});
+
     return { orderId, ...totals };
   } catch (err) {
     await conn.rollback();
@@ -393,16 +518,22 @@ export async function createOpenCartOrder(params: {
 }
 
 /**
- * Create a pre-payment pending order (order_status_id = 0, OpenCart standard)
- * BEFORE opening Razorpay Checkout so that webhook or verify can always reconcile
- * the paid order even if the customer closes their browser after paying.
+ * Record (or update) a checkout visit in OpenCart (`oc_order` + `oc_order_history`)
+ * and `fa_checkout_sessions` as soon as a logged-in customer enters the ordering session.
+ * Status is saved as `18` ("Un-Paid") in OpenCart so it is immediately visible in
+ * OpenCart Admin (Sales -> Orders) and phpMyAdmin (`oc_order` & `fa_checkout_sessions`).
  */
-export async function createPendingRazorpayOrder(params: {
+export async function createOrUpdateCheckoutVisitOrder(params: {
+  sessionToken: string;
+  existingOrderId?: number;
   customer: CheckoutCustomerInput;
   items: CheckoutItemInput[];
 }) {
   const pool = getPool();
-  const totals = await calculateOrderTotals(params.items, params.customer.couponCode);
+  const totals = await calculateOrderTotals(params.items, params.customer.couponCode, {
+    enforceMinOrder: false,
+    enforceStock: false,
+  });
 
   const conn = await pool.getConnection();
   try {
@@ -417,74 +548,143 @@ export async function createPendingRazorpayOrder(params: {
       .slice(0, 20);
     const addressCustomField = JSON.stringify({ "2": gstNumber });
 
-    const [orderRes] = await conn.query<ResultSetHeader>(
-      `
-      INSERT INTO oc_order (
-        invoice_no, invoice_prefix, store_id, store_name, store_url,
-        customer_id, customer_group_id, firstname, lastname, email, telephone, fax, custom_field,
-        payment_firstname, payment_lastname, payment_company, payment_address_1, payment_address_2,
-        payment_city, payment_postcode, payment_country, payment_country_id, payment_zone, payment_zone_id,
-        payment_address_format, payment_custom_field, payment_method, payment_code,
-        shipping_firstname, shipping_lastname, shipping_company, shipping_address_1, shipping_address_2,
-        shipping_city, shipping_postcode, shipping_country, shipping_country_id, shipping_zone, shipping_zone_id,
-        shipping_address_format, shipping_custom_field, shipping_method, shipping_code,
-        comment, awbno, courier_id, total, order_status_id,
-        razorpay_order_id, razorpay_payment_id, affiliate_id, commission, marketing_id, tracking,
-        language_id, currency_id, currency_code, currency_value,
-        ip, forwarded_ip, user_agent, accept_language, date_added, date_modified, payment_id
-      ) VALUES (
-        0, 'FA-2026-', 0, 'Fashion Alley', ?,
-        ?, 1, ?, ?, ?, ?, '', '[]',
-        ?, ?, ?, ?, ?,
-        ?, ?, 'India', 99, ?, ?,
-        '', ?, 'Razorpay (Pending)', 'razorpay',
-        ?, ?, ?, ?, ?,
-        ?, ?, 'India', 99, ?, ?,
-        '', ?, ?, ?,
-        ?, '', 0, ?, 0,
-        '', '', 0, 0, 0, '',
-        1, 1, 'INR', 1.00000000,
-        '127.0.0.1', '', 'NextJS Storefront', 'en-IN', NOW(), NOW(), ''
-      )
-      `,
-      [
-        SITE_URL,
-        c.customerId || 0,
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        c.email.slice(0, 96),
-        c.telephone.slice(0, 32),
+    let orderId = 0;
+    let isNew = false;
 
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        companyName,
-        c.address1.slice(0, 128),
-        (c.address2 || "").slice(0, 128),
-        c.city.slice(0, 128),
-        c.postcode.slice(0, 10),
-        c.zoneName.slice(0, 128),
-        c.zoneId || 0,
-        addressCustomField,
+    if (params.existingOrderId && params.existingOrderId > 0) {
+      const [[existing]] = await conn.query<RowDataPacket[]>(
+        `SELECT order_id, customer_id, order_status_id, razorpay_payment_id, payment_code
+         FROM oc_order WHERE order_id = ? LIMIT 1 FOR UPDATE`,
+        [params.existingOrderId]
+      );
+      if (
+        existing &&
+        Number(existing.customer_id) === Number(c.customerId || 0) &&
+        !String(existing.razorpay_payment_id || "").trim() &&
+        String(existing.payment_code || "") !== "cod" &&
+        ([OC_STATUS.MISSING, OC_STATUS.UNPAID] as number[]).includes(Number(existing.order_status_id))
+      ) {
+        orderId = Number(existing.order_id);
+        await conn.query(
+          `
+          UPDATE oc_order SET
+            firstname = ?, lastname = ?, email = ?, telephone = ?,
+            payment_firstname = ?, payment_lastname = ?, payment_company = ?,
+            payment_address_1 = ?, payment_address_2 = ?, payment_city = ?, payment_postcode = ?,
+            payment_zone = ?, payment_zone_id = ?, payment_custom_field = ?,
+            shipping_firstname = ?, shipping_lastname = ?, shipping_company = ?,
+            shipping_address_1 = ?, shipping_address_2 = ?, shipping_city = ?, shipping_postcode = ?,
+            shipping_zone = ?, shipping_zone_id = ?, shipping_custom_field = ?,
+            shipping_method = ?, shipping_code = ?,
+            total = ?, date_modified = NOW()
+          WHERE order_id = ?
+          `,
+          [
+            c.firstname.slice(0, 32),
+            (c.lastname || ".").slice(0, 32),
+            c.email.slice(0, 96),
+            c.telephone.slice(0, 32),
+            c.firstname.slice(0, 32),
+            (c.lastname || ".").slice(0, 32),
+            companyName,
+            (c.address1 || "").slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            (c.city || "").slice(0, 128),
+            (c.postcode || "").slice(0, 10),
+            (c.zoneName || "Delhi").slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+            c.firstname.slice(0, 32),
+            (c.lastname || ".").slice(0, 32),
+            companyName,
+            (c.address1 || "").slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            (c.city || "").slice(0, 128),
+            (c.postcode || "").slice(0, 10),
+            (c.zoneName || "Delhi").slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+            totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+            totals.shippingCost === 0 ? "free.free" : "flat.flat",
+            totals.total,
+            orderId,
+          ]
+        );
+        await conn.query(`DELETE FROM oc_order_product WHERE order_id = ?`, [orderId]);
+        await conn.query(`DELETE FROM oc_order_total WHERE order_id = ?`, [orderId]);
+      }
+    }
 
-        c.firstname.slice(0, 32),
-        c.lastname.slice(0, 32),
-        companyName,
-        c.address1.slice(0, 128),
-        (c.address2 || "").slice(0, 128),
-        c.city.slice(0, 128),
-        c.postcode.slice(0, 10),
-        c.zoneName.slice(0, 128),
-        c.zoneId || 0,
-        addressCustomField,
-        totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
-        totals.shippingCost === 0 ? "free.free" : "flat.flat",
+    if (orderId === 0) {
+      isNew = true;
+      const [orderRes] = await conn.query<ResultSetHeader>(
+        `
+        INSERT INTO oc_order (
+          invoice_no, invoice_prefix, store_id, store_name, store_url,
+          customer_id, customer_group_id, firstname, lastname, email, telephone, fax, custom_field,
+          payment_firstname, payment_lastname, payment_company, payment_address_1, payment_address_2,
+          payment_city, payment_postcode, payment_country, payment_country_id, payment_zone, payment_zone_id,
+          payment_address_format, payment_custom_field, payment_method, payment_code,
+          shipping_firstname, shipping_lastname, shipping_company, shipping_address_1, shipping_address_2,
+          shipping_city, shipping_postcode, shipping_country, shipping_country_id, shipping_zone, shipping_zone_id,
+          shipping_address_format, shipping_custom_field, shipping_method, shipping_code,
+          comment, awbno, courier_id, total, order_status_id,
+          razorpay_order_id, razorpay_payment_id, affiliate_id, commission, marketing_id, tracking,
+          language_id, currency_id, currency_code, currency_value,
+          ip, forwarded_ip, user_agent, accept_language, date_added, date_modified, payment_id
+        ) VALUES (
+          0, 'FA-2026-', 0, 'Fashion Alley', ?,
+          ?, 1, ?, ?, ?, ?, '', '[]',
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, 'Checkout Visit (Not Paid)', 'checkout_visit',
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, ?, ?,
+          '[NOT PAID] Customer visited checkout session — payment not completed yet', '', 0, ?, ?,
+          '', '', 0, 0, 0, '',
+          1, 1, 'INR', 1.00000000,
+          '127.0.0.1', '', 'NextJS Storefront', 'en-IN', NOW(), NOW(), ''
+        )
+        `,
+        [
+          SITE_URL,
+          c.customerId || 0,
+          c.firstname.slice(0, 32),
+          (c.lastname || ".").slice(0, 32),
+          c.email.slice(0, 96),
+          c.telephone.slice(0, 32),
 
-        c.comment || "",
-        totals.total,
-      ]
-    );
+          c.firstname.slice(0, 32),
+          (c.lastname || ".").slice(0, 32),
+          companyName,
+          (c.address1 || "").slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          (c.city || "").slice(0, 128),
+          (c.postcode || "").slice(0, 10),
+          (c.zoneName || "Delhi").slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
 
-    const orderId = orderRes.insertId;
+          c.firstname.slice(0, 32),
+          (c.lastname || ".").slice(0, 32),
+          companyName,
+          (c.address1 || "").slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          (c.city || "").slice(0, 128),
+          (c.postcode || "").slice(0, 10),
+          (c.zoneName || "Delhi").slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
+          totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+          totals.shippingCost === 0 ? "free.free" : "flat.flat",
+
+          totals.total,
+          OC_STATUS.UNPAID,
+        ]
+      );
+      orderId = orderRes.insertId;
+    }
 
     for (const item of totals.lineItems) {
       await conn.query(
@@ -534,7 +734,33 @@ export async function createPendingRazorpayOrder(params: {
       [orderId, totals.total]
     );
 
+    if (isNew) {
+      await conn.query(
+        `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
+         VALUES (?, ?, 0, ?, NOW())`,
+        [orderId, OC_STATUS.UNPAID, "Not Paid — Customer entered checkout session"]
+      );
+    }
+
     await conn.commit();
+
+    await upsertCheckoutSession({
+      sessionToken: params.sessionToken,
+      customerId: c.customerId || 0,
+      customerName: `${c.firstname} ${c.lastname || ""}`.trim(),
+      email: c.email,
+      telephone: c.telephone,
+      opencartOrderId: orderId,
+      paymentMethod: "Checkout Visit (Not Paid)",
+      paymentStatus: "NOT_PAID",
+      opencartStatusId: OC_STATUS.UNPAID,
+      opencartStatusName: "Un-Paid",
+      itemCount: totals.lineItems.reduce((sum, i) => sum + i.quantity, 0),
+      cartSubtotal: totals.subtotal,
+      totalAmount: totals.total,
+      statusNote: "Customer visited checkout — payment not started yet",
+    }).catch(() => {});
+
     return { orderId, ...totals };
   } catch (err) {
     await conn.rollback();
@@ -544,12 +770,281 @@ export async function createPendingRazorpayOrder(params: {
   }
 }
 
-export async function attachRazorpayOrderId(orderId: number, razorpayOrderId: string) {
+/**
+ * Create (or reuse an existing checkout-visit draft) pre-payment order (`order_status_id = 18` Un-Paid)
+ * BEFORE opening Razorpay Checkout so that OpenCart Admin, phpMyAdmin, webhook, and verify
+ * all track the exact same order across Not Paid -> Missed Payment / Failed / Paid Online.
+ */
+export async function createPendingRazorpayOrder(params: {
+  customer: CheckoutCustomerInput;
+  items: CheckoutItemInput[];
+  existingOrderId?: number;
+  sessionToken?: string;
+}) {
+  const pool = getPool();
+  const totals = await calculateOrderTotals(params.items, params.customer.couponCode);
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const c = params.customer;
+    const companyName = String(c.company || "").trim().slice(0, 60);
+    const gstNumber = String(c.gstNumber || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 20);
+    const addressCustomField = JSON.stringify({ "2": gstNumber });
+
+    let orderId = 0;
+
+    if (params.existingOrderId && params.existingOrderId > 0) {
+      const [[existing]] = await conn.query<RowDataPacket[]>(
+        `SELECT order_id, customer_id, order_status_id, razorpay_payment_id
+         FROM oc_order WHERE order_id = ? LIMIT 1 FOR UPDATE`,
+        [params.existingOrderId]
+      );
+      if (
+        existing &&
+        Number(existing.customer_id) === Number(c.customerId || 0) &&
+        !String(existing.razorpay_payment_id || "").trim() &&
+        ([OC_STATUS.MISSING, OC_STATUS.UNPAID, OC_STATUS.FAILED] as number[]).includes(
+          Number(existing.order_status_id)
+        )
+      ) {
+        orderId = Number(existing.order_id);
+        await conn.query(
+          `
+          UPDATE oc_order SET
+            firstname = ?, lastname = ?, email = ?, telephone = ?,
+            payment_firstname = ?, payment_lastname = ?, payment_company = ?,
+            payment_address_1 = ?, payment_address_2 = ?, payment_city = ?, payment_postcode = ?,
+            payment_zone = ?, payment_zone_id = ?, payment_custom_field = ?,
+            payment_method = 'Razorpay (Not Paid Yet)', payment_code = 'razorpay',
+            shipping_firstname = ?, shipping_lastname = ?, shipping_company = ?,
+            shipping_address_1 = ?, shipping_address_2 = ?, shipping_city = ?, shipping_postcode = ?,
+            shipping_zone = ?, shipping_zone_id = ?, shipping_custom_field = ?,
+            shipping_method = ?, shipping_code = ?,
+            comment = ?, total = ?, order_status_id = ?,
+            date_modified = NOW()
+          WHERE order_id = ?
+          `,
+          [
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            c.email.slice(0, 96),
+            c.telephone.slice(0, 32),
+
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            companyName,
+            c.address1.slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            c.city.slice(0, 128),
+            c.postcode.slice(0, 10),
+            c.zoneName.slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+
+            c.firstname.slice(0, 32),
+            c.lastname.slice(0, 32),
+            companyName,
+            c.address1.slice(0, 128),
+            (c.address2 || "").slice(0, 128),
+            c.city.slice(0, 128),
+            c.postcode.slice(0, 10),
+            c.zoneName.slice(0, 128),
+            c.zoneId || 0,
+            addressCustomField,
+            totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+            totals.shippingCost === 0 ? "free.free" : "flat.flat",
+
+            c.comment || "[NOT PAID] Razorpay payment initiated",
+            totals.total,
+            OC_STATUS.UNPAID,
+            orderId,
+          ]
+        );
+        await conn.query(`DELETE FROM oc_order_product WHERE order_id = ?`, [orderId]);
+        await conn.query(`DELETE FROM oc_order_total WHERE order_id = ?`, [orderId]);
+      }
+    }
+
+    if (orderId === 0) {
+      const [orderRes] = await conn.query<ResultSetHeader>(
+        `
+        INSERT INTO oc_order (
+          invoice_no, invoice_prefix, store_id, store_name, store_url,
+          customer_id, customer_group_id, firstname, lastname, email, telephone, fax, custom_field,
+          payment_firstname, payment_lastname, payment_company, payment_address_1, payment_address_2,
+          payment_city, payment_postcode, payment_country, payment_country_id, payment_zone, payment_zone_id,
+          payment_address_format, payment_custom_field, payment_method, payment_code,
+          shipping_firstname, shipping_lastname, shipping_company, shipping_address_1, shipping_address_2,
+          shipping_city, shipping_postcode, shipping_country, shipping_country_id, shipping_zone, shipping_zone_id,
+          shipping_address_format, shipping_custom_field, shipping_method, shipping_code,
+          comment, awbno, courier_id, total, order_status_id,
+          razorpay_order_id, razorpay_payment_id, affiliate_id, commission, marketing_id, tracking,
+          language_id, currency_id, currency_code, currency_value,
+          ip, forwarded_ip, user_agent, accept_language, date_added, date_modified, payment_id
+        ) VALUES (
+          0, 'FA-2026-', 0, 'Fashion Alley', ?,
+          ?, 1, ?, ?, ?, ?, '', '[]',
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, 'Razorpay (Not Paid Yet)', 'razorpay',
+          ?, ?, ?, ?, ?,
+          ?, ?, 'India', 99, ?, ?,
+          '', ?, ?, ?,
+          ?, '', 0, ?, ?,
+          '', '', 0, 0, 0, '',
+          1, 1, 'INR', 1.00000000,
+          '127.0.0.1', '', 'NextJS Storefront', 'en-IN', NOW(), NOW(), ''
+        )
+        `,
+        [
+          SITE_URL,
+          c.customerId || 0,
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          c.email.slice(0, 96),
+          c.telephone.slice(0, 32),
+
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          companyName,
+          c.address1.slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          c.city.slice(0, 128),
+          c.postcode.slice(0, 10),
+          c.zoneName.slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
+
+          c.firstname.slice(0, 32),
+          c.lastname.slice(0, 32),
+          companyName,
+          c.address1.slice(0, 128),
+          (c.address2 || "").slice(0, 128),
+          c.city.slice(0, 128),
+          c.postcode.slice(0, 10),
+          c.zoneName.slice(0, 128),
+          c.zoneId || 0,
+          addressCustomField,
+          totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+          totals.shippingCost === 0 ? "free.free" : "flat.flat",
+
+          c.comment || "[NOT PAID] Razorpay payment initiated",
+          totals.total,
+          OC_STATUS.UNPAID,
+        ]
+      );
+
+      orderId = orderRes.insertId;
+    }
+
+    for (const item of totals.lineItems) {
+      await conn.query(
+        `
+        INSERT INTO oc_order_product (
+          order_id, product_id, name, model, quantity, price, total, tax, reward, options, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, '', '1')
+        `,
+        [
+          orderId,
+          item.productId,
+          item.name.slice(0, 255),
+          item.model.slice(0, 64),
+          item.quantity,
+          item.unitPrice,
+          item.lineTotal,
+        ]
+      );
+    }
+
+    await conn.query(
+      `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'sub_total', 'Sub-Total', ?, 1)`,
+      [orderId, totals.subtotal]
+    );
+    if (totals.discount > 0 && totals.appliedCoupon) {
+      await conn.query(
+        `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'coupon', ?, ?, 2)`,
+        [orderId, `Coupon (${totals.appliedCoupon.code})`, -totals.discount]
+      );
+    }
+    await conn.query(
+      `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'shipping', ?, ?, 3)`,
+      [
+        orderId,
+        totals.shippingCost === 0 ? "Free Shipping" : "Flat Shipping Rate",
+        totals.shippingCost,
+      ]
+    );
+    if (totals.gstAmount > 0) {
+      await conn.query(
+        `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'tax', ?, ?, 4)`,
+        [orderId, `GST (${totals.gstRate}%)`, totals.gstAmount]
+      );
+    }
+    await conn.query(
+      `INSERT INTO oc_order_total (order_id, code, title, value, sort_order) VALUES (?, 'total', 'Total', ?, 9)`,
+      [orderId, totals.total]
+    );
+
+    await conn.query(
+      `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
+       VALUES (?, ?, 0, ?, NOW())`,
+      [orderId, OC_STATUS.UNPAID, "Razorpay Checkout opened — awaiting payment (Un-Paid)"]
+    );
+
+    await conn.commit();
+
+    await upsertCheckoutSession({
+      sessionToken: params.sessionToken || `ord_${orderId}_${Date.now()}`,
+      customerId: c.customerId || 0,
+      customerName: `${c.firstname} ${c.lastname}`.trim(),
+      email: c.email,
+      telephone: c.telephone,
+      opencartOrderId: orderId,
+      paymentMethod: "Razorpay (Not Paid Yet)",
+      paymentStatus: "NOT_PAID",
+      opencartStatusId: OC_STATUS.UNPAID,
+      opencartStatusName: "Un-Paid",
+      itemCount: totals.lineItems.reduce((sum, i) => sum + i.quantity, 0),
+      cartSubtotal: totals.subtotal,
+      totalAmount: totals.total,
+      statusNote: "Opened Razorpay checkout — awaiting payment",
+    }).catch(() => {});
+
+    return { orderId, ...totals };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function attachRazorpayOrderId(
+  orderId: number,
+  razorpayOrderId: string,
+  sessionToken?: string
+) {
   const pool = getPool();
   await pool.query(
     `UPDATE oc_order SET razorpay_order_id = ?, date_modified = NOW() WHERE order_id = ?`,
     [razorpayOrderId, orderId]
   );
+  await syncCheckoutSessionByOrder({
+    sessionToken,
+    opencartOrderId: orderId,
+    razorpayOrderId,
+    paymentMethod: "Razorpay (Not Paid Yet)",
+    paymentStatus: "NOT_PAID",
+    opencartStatusId: OC_STATUS.UNPAID,
+    opencartStatusName: "Un-Paid",
+    statusNote: `Razorpay order created (${razorpayOrderId}) — awaiting payment`,
+  }).catch(() => {});
 }
 
 /**
@@ -562,6 +1057,7 @@ export async function finalizeRazorpayOrderPaid(params: {
   paymentMethod: string;
   orderStatusId: number;
   opencartOrderId?: number;
+  sessionToken?: string;
   cartSessionId?: string;
   fallbackCustomer?: CheckoutCustomerInput;
   fallbackItems?: CheckoutItemInput[];
@@ -579,8 +1075,19 @@ export async function finalizeRazorpayOrderPaid(params: {
        LIMIT 1 FOR UPDATE`,
       [params.razorpayPaymentId]
     );
-    if (paidRow && Number(paidRow.order_status_id) > 0) {
+    if (paidRow && Number(paidRow.order_status_id) === params.orderStatusId) {
       await conn.commit();
+      await syncCheckoutSessionByOrder({
+        sessionToken: params.sessionToken,
+        opencartOrderId: Number(paidRow.order_id),
+        razorpayOrderId: params.razorpayOrderId,
+        razorpayPaymentId: params.razorpayPaymentId,
+        paymentMethod: String(paidRow.payment_method || params.paymentMethod),
+        paymentStatus: "PAID",
+        opencartStatusId: params.orderStatusId,
+        opencartStatusName: "Paid Online",
+        statusNote: `Paid online via ${String(paidRow.payment_method || params.paymentMethod)} (${params.razorpayPaymentId})`,
+      }).catch(() => {});
       return {
         orderId: Number(paidRow.order_id),
         total: Math.round(Number(paidRow.total || 0)),
@@ -589,7 +1096,7 @@ export async function finalizeRazorpayOrderPaid(params: {
       };
     }
 
-    // 2. Find pending order by razorpay_order_id (or explicit opencartOrderId)
+    // 2. Find pending/unpaid order by razorpay_order_id (or explicit opencartOrderId)
     let targetOrder: RowDataPacket | undefined;
     if (params.razorpayOrderId) {
       const [[byRzp]] = await conn.query<RowDataPacket[]>(
@@ -619,8 +1126,22 @@ export async function finalizeRazorpayOrderPaid(params: {
       const customerId = Number(targetOrder.customer_id || 0);
 
       // Already finalized by webhook or prior verify call
-      if (Number(targetOrder.order_status_id) === params.orderStatusId && targetOrder.razorpay_payment_id) {
+      if (
+        Number(targetOrder.order_status_id) === params.orderStatusId &&
+        String(targetOrder.razorpay_payment_id || "").trim()
+      ) {
         await conn.commit();
+        await syncCheckoutSessionByOrder({
+          sessionToken: params.sessionToken,
+          opencartOrderId: orderId,
+          razorpayOrderId: params.razorpayOrderId,
+          razorpayPaymentId: params.razorpayPaymentId,
+          paymentMethod: String(targetOrder.payment_method || params.paymentMethod),
+          paymentStatus: "PAID",
+          opencartStatusId: params.orderStatusId,
+          opencartStatusName: "Paid Online",
+          statusNote: `Paid online (${params.razorpayPaymentId})`,
+        }).catch(() => {});
         return {
           orderId,
           total,
@@ -680,7 +1201,7 @@ export async function finalizeRazorpayOrderPaid(params: {
       await conn.query(
         `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
          VALUES (?, ?, 1, ?, NOW())`,
-        [orderId, params.orderStatusId, `Razorpay Payment ID: ${params.razorpayPaymentId}`]
+        [orderId, params.orderStatusId, `PAID — Razorpay Payment ID: ${params.razorpayPaymentId}`]
       );
 
       if (customerId > 0) {
@@ -704,6 +1225,19 @@ export async function finalizeRazorpayOrderPaid(params: {
       }
 
       await conn.commit();
+
+      await syncCheckoutSessionByOrder({
+        sessionToken: params.sessionToken,
+        opencartOrderId: orderId,
+        razorpayOrderId: params.razorpayOrderId,
+        razorpayPaymentId: params.razorpayPaymentId,
+        paymentMethod: params.paymentMethod,
+        paymentStatus: "PAID",
+        opencartStatusId: params.orderStatusId,
+        opencartStatusName: "Paid Online",
+        statusNote: `Paid online via ${params.paymentMethod} (${params.razorpayPaymentId})`,
+      }).catch(() => {});
+
       return {
         orderId,
         total,
@@ -731,6 +1265,7 @@ export async function finalizeRazorpayOrderPaid(params: {
       razorpayOrderId: params.razorpayOrderId,
       razorpayPaymentId: params.razorpayPaymentId,
       cartSessionId: params.cartSessionId,
+      sessionToken: params.sessionToken,
     });
     return {
       orderId: created.orderId,
@@ -743,25 +1278,203 @@ export async function finalizeRazorpayOrderPaid(params: {
   return null;
 }
 
-export async function markRazorpayOrderFailed(razorpayOrderId: string, reason: string) {
-  if (!razorpayOrderId) return;
+/**
+ * Mark an unpaid order as MISSED PAYMENT (e.g. user opened Razorpay popup and closed/dismissed it without paying).
+ */
+export async function markOrderMissedPayment(params: {
+  opencartOrderId?: number;
+  razorpayOrderId?: string;
+  sessionToken?: string;
+  reason?: string;
+}) {
   const pool = getPool();
-  const [[row]] = await pool.query<RowDataPacket[]>(
-    `SELECT order_id, order_status_id FROM oc_order WHERE razorpay_order_id = ? ORDER BY order_id DESC LIMIT 1`,
-    [razorpayOrderId]
-  );
-  if (!row || Number(row.order_status_id) > 0) return;
+  const note =
+    params.reason || "Customer closed Razorpay payment window without completing payment";
+
+  let row: RowDataPacket | undefined;
+  if (params.opencartOrderId && params.opencartOrderId > 0) {
+    const [[r]] = await pool.query<RowDataPacket[]>(
+      `SELECT order_id, order_status_id, razorpay_payment_id, payment_code
+       FROM oc_order WHERE order_id = ? LIMIT 1`,
+      [params.opencartOrderId]
+    );
+    row = r;
+  } else if (params.razorpayOrderId) {
+    const [[r]] = await pool.query<RowDataPacket[]>(
+      `SELECT order_id, order_status_id, razorpay_payment_id, payment_code
+       FROM oc_order WHERE razorpay_order_id = ? ORDER BY order_id DESC LIMIT 1`,
+      [params.razorpayOrderId]
+    );
+    row = r;
+  }
+
+  if (row) {
+    // Never overwrite a paid or COD-placed order
+    if (
+      String(row.razorpay_payment_id || "").trim() ||
+      Number(row.order_status_id) === OC_STATUS.PAID_ONLINE ||
+      String(row.payment_code || "") === "cod"
+    ) {
+      return;
+    }
+
+    const orderId = Number(row.order_id);
+    await pool.query(
+      `UPDATE oc_order
+       SET order_status_id = ?,
+           payment_method = 'Razorpay (Missed Payment)',
+           comment = '[MISSED PAYMENT] Customer closed payment window without paying',
+           date_modified = NOW()
+       WHERE order_id = ? AND (razorpay_payment_id = '' OR razorpay_payment_id IS NULL)`,
+      [OC_STATUS.UNPAID, orderId]
+    );
+    await pool.query(
+      `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
+       VALUES (?, ?, 0, ?, NOW())`,
+      [orderId, OC_STATUS.UNPAID, `MISSED PAYMENT — ${note.slice(0, 200)}`]
+    );
+
+    await syncCheckoutSessionByOrder({
+      sessionToken: params.sessionToken,
+      opencartOrderId: orderId,
+      razorpayOrderId: params.razorpayOrderId,
+      paymentMethod: "Razorpay (Missed Payment)",
+      paymentStatus: "MISSED_PAYMENT",
+      opencartStatusId: OC_STATUS.UNPAID,
+      opencartStatusName: "Un-Paid (Missed Payment)",
+      statusNote: note,
+    }).catch(() => {});
+  } else if (params.sessionToken) {
+    await syncCheckoutSessionByOrder({
+      sessionToken: params.sessionToken,
+      razorpayOrderId: params.razorpayOrderId,
+      paymentMethod: "Razorpay (Missed Payment)",
+      paymentStatus: "MISSED_PAYMENT",
+      opencartStatusId: OC_STATUS.UNPAID,
+      opencartStatusName: "Un-Paid (Missed Payment)",
+      statusNote: note,
+    }).catch(() => {});
+  }
+}
+
+/**
+ * Mark a checkout visit as NOT PAID / ABANDONED when the customer leaves checkout without completing payment.
+ */
+export async function markOrderAbandoned(params: {
+  opencartOrderId?: number;
+  sessionToken?: string;
+}) {
+  const pool = getPool();
+  if (params.opencartOrderId && params.opencartOrderId > 0) {
+    const [[row]] = await pool.query<RowDataPacket[]>(
+      `SELECT order_id, order_status_id, razorpay_payment_id, payment_code, payment_method
+       FROM oc_order WHERE order_id = ? LIMIT 1`,
+      [params.opencartOrderId]
+    );
+    if (
+      row &&
+      !String(row.razorpay_payment_id || "").trim() &&
+      Number(row.order_status_id) !== OC_STATUS.PAID_ONLINE &&
+      Number(row.order_status_id) !== OC_STATUS.FAILED &&
+      String(row.payment_code || "") !== "cod"
+    ) {
+      const orderId = Number(row.order_id);
+      const alreadyMissed = String(row.payment_method || "").includes("Missed Payment");
+      if (!alreadyMissed) {
+        await pool.query(
+          `UPDATE oc_order
+           SET order_status_id = ?,
+               payment_method = 'Checkout Abandoned (Not Paid)',
+               comment = '[NOT PAID] Customer left checkout page without paying',
+               date_modified = NOW()
+           WHERE order_id = ? AND (razorpay_payment_id = '' OR razorpay_payment_id IS NULL)`,
+          [OC_STATUS.UNPAID, orderId]
+        );
+        await pool.query(
+          `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
+           VALUES (?, ?, 0, ?, NOW())`,
+          [orderId, OC_STATUS.UNPAID, "NOT PAID — Customer left checkout page without paying"]
+        );
+      }
+
+      await syncCheckoutSessionByOrder({
+        sessionToken: params.sessionToken,
+        opencartOrderId: orderId,
+        paymentMethod: alreadyMissed
+          ? "Razorpay (Missed Payment)"
+          : "Checkout Abandoned (Not Paid)",
+        paymentStatus: alreadyMissed ? "MISSED_PAYMENT" : "NOT_PAID",
+        opencartStatusId: OC_STATUS.UNPAID,
+        opencartStatusName: alreadyMissed ? "Un-Paid (Missed Payment)" : "Un-Paid",
+        statusNote: alreadyMissed
+          ? "Customer dismissed Razorpay and left checkout without paying"
+          : "Customer left checkout without paying",
+      }).catch(() => {});
+    }
+  }
+}
+
+export async function markRazorpayOrderFailed(
+  razorpayOrderId: string,
+  reason: string,
+  options?: { opencartOrderId?: number; sessionToken?: string }
+) {
+  const pool = getPool();
+  let row: RowDataPacket | undefined;
+
+  if (razorpayOrderId) {
+    const [[r]] = await pool.query<RowDataPacket[]>(
+      `SELECT order_id, order_status_id, razorpay_payment_id
+       FROM oc_order WHERE razorpay_order_id = ? ORDER BY order_id DESC LIMIT 1`,
+      [razorpayOrderId]
+    );
+    row = r;
+  }
+  if (!row && options?.opencartOrderId && options.opencartOrderId > 0) {
+    const [[r]] = await pool.query<RowDataPacket[]>(
+      `SELECT order_id, order_status_id, razorpay_payment_id
+       FROM oc_order WHERE order_id = ? LIMIT 1`,
+      [options.opencartOrderId]
+    );
+    row = r;
+  }
+
+  if (!row) return;
+  if (
+    String(row.razorpay_payment_id || "").trim() ||
+    Number(row.order_status_id) === OC_STATUS.PAID_ONLINE
+  ) {
+    return;
+  }
 
   const orderId = Number(row.order_id);
+  const cleanReason = (reason || "Payment failed").slice(0, 200);
+
   await pool.query(
-    `UPDATE oc_order SET order_status_id = 10, date_modified = NOW() WHERE order_id = ? AND order_status_id = 0`,
-    [orderId]
+    `UPDATE oc_order
+     SET order_status_id = ?,
+         payment_method = 'Razorpay (Payment Failed)',
+         comment = ?,
+         date_modified = NOW()
+     WHERE order_id = ? AND (razorpay_payment_id = '' OR razorpay_payment_id IS NULL)`,
+    [OC_STATUS.FAILED, `[PAYMENT FAILED] ${cleanReason}`, orderId]
   );
   await pool.query(
     `INSERT INTO oc_order_history (order_id, order_status_id, notify, comment, date_added)
-     VALUES (?, 10, 0, ?, NOW())`,
-    [orderId, `Razorpay payment failed: ${reason.slice(0, 200)}`]
+     VALUES (?, ?, 0, ?, NOW())`,
+    [orderId, OC_STATUS.FAILED, `PAYMENT FAILED — ${cleanReason}`]
   );
+
+  await syncCheckoutSessionByOrder({
+    sessionToken: options?.sessionToken,
+    opencartOrderId: orderId,
+    razorpayOrderId,
+    paymentMethod: "Razorpay (Payment Failed)",
+    paymentStatus: "PAYMENT_FAILED",
+    opencartStatusId: OC_STATUS.FAILED,
+    opencartStatusName: "Failed",
+    statusNote: `Payment failed: ${cleanReason}`,
+  }).catch(() => {});
 }
 
 export async function markRazorpayOrderRefunded(

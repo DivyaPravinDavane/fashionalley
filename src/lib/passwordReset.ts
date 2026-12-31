@@ -18,6 +18,24 @@ export async function ensurePasswordResetTable() {
   `);
 }
 
+export async function findCustomerByPhone(phone: string) {
+  const pool = getPool();
+  const digits = String(phone || "").replace(/\D/g, "");
+  const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+  if (last10.length < 10) return null;
+
+  const [[row]] = await pool.query<RowDataPacket[]>(
+    `SELECT customer_id, firstname, email, telephone, status
+     FROM oc_customer
+     WHERE status = 1
+       AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(telephone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', ''), 10) = ?
+     ORDER BY customer_id DESC
+     LIMIT 1`,
+    [last10]
+  );
+  return row || null;
+}
+
 export async function findCustomerByIdentifier(identifier: string) {
   const pool = getPool();
   const clean = identifier.trim();
@@ -34,18 +52,5 @@ export async function findCustomerByIdentifier(identifier: string) {
     return row || null;
   }
 
-  const digits = clean.replace(/\D/g, "");
-  const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
-  if (last10.length < 7) return null;
-
-  const [[row]] = await pool.query<RowDataPacket[]>(
-    `SELECT customer_id, firstname, email, telephone, status
-     FROM oc_customer
-     WHERE status = 1
-       AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(telephone, ' ', ''), '-', ''), '+', ''), '(', ''), 10) = ?
-     ORDER BY customer_id DESC
-     LIMIT 1`,
-    [last10]
-  );
-  return row || null;
+  return findCustomerByPhone(clean);
 }

@@ -1,40 +1,50 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
-import { sendTransactionalEmail } from "@/lib/mailer";
+import {
+  isSmsOtpConfigured,
+  maskPhoneNumber,
+  sendPhoneOtp,
+} from "@/lib/sms";
 import {
   ensurePasswordResetTable,
-  findCustomerByIdentifier,
+  findCustomerByPhone,
 } from "@/lib/passwordReset";
 
 export const dynamic = "force-dynamic";
 
-function maskEmail(email: string): string {
-  const [user, domain] = email.split("@");
-  if (!user || !domain) return "***";
-  const prefix = user.slice(0, Math.min(2, user.length));
-  return `${prefix}${"*".repeat(Math.max(2, user.length - prefix.length))}@${domain}`;
-}
-
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const identifier = String(body.identifier || "").trim();
-    if (!identifier) {
+    const rawPhone = String(body.phone || body.identifier || "").trim();
+    const digits = rawPhone.replace(/\D/g, "");
+
+    if (digits.length < 10) {
       return NextResponse.json(
-        { error: "Please enter your registered email address or phone number." },
+        { error: "Please enter your registered 10-digit phone number." },
         { status: 400 }
       );
     }
 
-    const customer = await findCustomerByIdentifier(identifier);
-    if (!customer || !customer.email) {
+    const customer = await findCustomerByPhone(rawPhone);
+    if (!customer) {
       return NextResponse.json(
         {
           error:
-            "No active account found with that email or phone number. Please check and try again.",
+            "No active account found with that phone number. Please check and try again.",
         },
         { status: 404 }
+      );
+    }
+
+    if (!isSmsOtpConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            "SMS OTP service is not configured yet on the server. Please add SMS/WhatsApp OTP credentials to enable phone verification codes.",
+          code: "SMS_NOT_CONFIGURED",
+        },
+        { status: 503 }
       );
     }
 
@@ -56,38 +66,36 @@ export async function POST(req: Request) {
       [customer.customer_id, otpHash]
     );
 
-    const firstName = String(customer.firstname || "Customer");
-    const email = String(customer.email).trim();
+    // Keep oc_customer.otp synced for OpenCart compatibility
+    await pool.query(
+      `UPDATE oc_customer SET otp = ? WHERE customer_id = ?`,
+      [otp, customer.customer_id]
+    );
 
-    await sendTransactionalEmail({
-      to: email,
-      subject: `Fashion Alley — Your Password Reset Code: ${otp}`,
-      text: `Hi ${firstName},\n\nYour Fashion Alley password reset verification code is: ${otp}\n\nThis code is valid for 10 minutes. If you did not request this, you can safely ignore this email.\n\n— Fashion Alley`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #FFF9F5; border: 1px solid #EED2CC; border-radius: 16px; color: #482B25;">
-          <p style="font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #8A6B63; margin: 0;">FASHION ALLEY</p>
-          <h2 style="font-family: Georgia, serif; margin: 8px 0 16px; color: #482B25;">Reset Your Password</h2>
-          <p style="font-size: 14px; line-height: 1.6;">Hi ${firstName},</p>
-          <p style="font-size: 14px; line-height: 1.6;">Use this 6-digit verification code to reset your Fashion Alley account password:</p>
-          <div style="margin: 20px 0; padding: 16px; background: #FFFFFF; border: 1px solid #EED2CC; border-radius: 12px; text-align: center; font-size: 28px; font-weight: bold; letter-spacing: 8px; color: #482B25;">
-            ${otp}
-          </div>
-          <p style="font-size: 12px; color: #8A6B63;">This code expires in 10 minutes. If you didn&apos;t request a password reset, please ignore this email.</p>
-        </div>
-      `,
+    const targetPhone = String(customer.telephone || rawPhone).trim();
+    const firstName = String(customer.firstname || "Customer");
+
+    const sent = await sendPhoneOtp({
+      phone: targetPhone,
+      otp,
+      firstName,
     });
+
+    const maskedPhone = maskPhoneNumber(targetPhone);
+    const channelLabel = sent.channel === "whatsapp" ? "WhatsApp" : "SMS";
 
     return NextResponse.json({
       ok: true,
-      maskedEmail: maskEmail(email),
-      message: `A 6-digit verification code has been sent to ${maskEmail(email)}.`,
+      maskedPhone,
+      channel: sent.channel,
+      message: `A 6-digit verification code has been sent via ${channelLabel} to ${maskedPhone}.`,
     });
   } catch (err) {
     console.error("POST /api/auth/forgot-password error:", err);
     return NextResponse.json(
       {
         error:
-          "Unable to send reset code right now. Please try again shortly or contact support@fashionalley.co.in.",
+          "Unable to send SMS verification code right now. Please try again shortly or contact support@fashionalley.co.in.",
       },
       { status: 500 }
     );

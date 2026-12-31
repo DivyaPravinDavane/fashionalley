@@ -13,7 +13,7 @@ function LoginInner() {
   const handoffStatus = searchParams.get("handoff");
 
   const { refreshUser, showToast } = useStore();
-  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [unlocked, setUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -27,7 +27,7 @@ function LoginInner() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ phone, password }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Login failed");
@@ -68,16 +68,17 @@ function LoginInner() {
 
         <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <input
-            type="email"
-            name="fa_login_email"
+            type="tel"
+            inputMode="tel"
+            name="fa_login_phone"
             required
             autoComplete="off"
             readOnly={!unlocked}
             onPointerDown={() => setUnlocked(true)}
             onFocus={() => setUnlocked(true)}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email Address"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="Phone Number"
             className="w-full px-4 py-3 rounded-xl bg-ivory border border-blush text-sm text-espresso focus:outline-none focus:border-espresso"
           />
           <input

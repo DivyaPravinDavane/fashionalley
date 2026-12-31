@@ -12,46 +12,79 @@ import {
 
 export async function POST(req: Request) {
   try {
-    const { email, password } = await req.json();
-    if (!email || !password) {
+    const body = await req.json();
+    const rawPhone = String(body.phone || body.telephone || "").trim();
+    const rawEmail = String(body.email || "").trim();
+    const password = String(body.password || "");
+
+    if ((!rawPhone && !rawEmail) || !password) {
       return NextResponse.json(
-        { error: "Email and password are required." },
+        { error: "Phone number and password are required." },
         { status: 400 }
       );
     }
 
     const pool = getPool();
-    const [[user]] = await pool.query<RowDataPacket[]>(
-      `SELECT customer_id, firstname, lastname, email, telephone, password, salt, status
-       FROM oc_customer
-       WHERE LOWER(email) = LOWER(?)
-       LIMIT 1`,
-      [String(email).trim()]
-    );
+    let candidates: RowDataPacket[] = [];
 
-    if (!user) {
+    if (rawPhone) {
+      const digits = rawPhone.replace(/\D/g, "");
+      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      if (last10.length < 10) {
+        return NextResponse.json(
+          { error: "Please enter a valid 10-digit phone number." },
+          { status: 400 }
+        );
+      }
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT customer_id, firstname, lastname, email, telephone, password, salt, status
+         FROM oc_customer
+         WHERE RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(telephone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', ''), 10) = ?
+         ORDER BY status DESC, customer_id DESC
+         LIMIT 10`,
+        [last10]
+      );
+      candidates = rows;
+    } else if (rawEmail) {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT customer_id, firstname, lastname, email, telephone, password, salt, status
+         FROM oc_customer
+         WHERE LOWER(email) = LOWER(?)
+         ORDER BY status DESC, customer_id DESC
+         LIMIT 5`,
+        [rawEmail]
+      );
+      candidates = rows;
+    }
+
+    if (candidates.length === 0) {
       return NextResponse.json(
         {
           error:
-            "No account found with this email. Please click 'Create an account' below to register first.",
+            "No account found with this phone number. Please click 'Create an account' below to register first.",
         },
         { status: 401 }
       );
     }
 
-    if (Number(user.status) !== 1) {
+    const activeCandidates = candidates.filter((u) => Number(u.status) === 1);
+    if (activeCandidates.length === 0) {
       return NextResponse.json(
         { error: "This account is currently inactive. Please contact support." },
         { status: 401 }
       );
     }
 
-    const valid = verifyOpenCartPassword(
-      String(password),
-      String(user.password || ""),
-      String(user.salt || "")
+    const user = activeCandidates.find((u) =>
+      verifyOpenCartPassword(
+        password,
+        String(u.password || ""),
+        String(u.salt || "")
+      )
     );
-    if (!valid) {
+
+    if (!user) {
       return NextResponse.json(
         { error: "Incorrect password. Please try again." },
         { status: 401 }

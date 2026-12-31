@@ -6,8 +6,8 @@ import { KeyRound, Loader2, CheckCircle2, ArrowLeft } from "lucide-react";
 
 export default function ForgotPasswordPage() {
   const [step, setStep] = useState<"request" | "verify" | "done">("request");
-  const [identifier, setIdentifier] = useState("");
-  const [maskedEmail, setMaskedEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [maskedPhone, setMaskedPhone] = useState("");
   const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -24,12 +24,12 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier }),
+        body: JSON.stringify({ phone }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not send reset code.");
-      setMaskedEmail(data.maskedEmail || "");
-      setInfoMsg(data.message || "Verification code sent to your registered email.");
+      setMaskedPhone(data.maskedPhone || "");
+      setInfoMsg(data.message || "Verification code sent to your registered phone number.");
       setStep("verify");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not send reset code.");
@@ -55,7 +55,7 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, code, newPassword }),
+        body: JSON.stringify({ phone, code, newPassword }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Password reset failed.");
@@ -79,9 +79,9 @@ export default function ForgotPasswordPage() {
           </h1>
           <p className="mt-1 text-xs text-cocoa/70">
             {step === "request"
-              ? "Enter your registered email address or phone number to receive a 6-digit verification code."
+              ? "Enter your registered phone number to receive a 6-digit verification code on your phone."
               : step === "verify"
-                ? `Enter the 6-digit code sent to ${maskedEmail || "your email"} and choose a new password.`
+                ? `Enter the 6-digit code sent to ${maskedPhone || "your phone number"} and choose a new password.`
                 : "Your password has been reset."}
           </p>
         </div>
@@ -104,11 +104,12 @@ export default function ForgotPasswordPage() {
         ) : step === "request" ? (
           <form onSubmit={handleRequestCode} className="space-y-4">
             <input
-              type="text"
+              type="tel"
+              inputMode="tel"
               required
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Registered Email or Phone Number *"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Registered Phone Number *"
               className="w-full px-4 py-3 rounded-xl bg-ivory border border-blush text-sm text-espresso focus:outline-none focus:border-espresso"
             />
 
@@ -197,7 +198,7 @@ export default function ForgotPasswordPage() {
               }}
               className="w-full text-xs text-cocoa/70 hover:text-espresso underline"
             >
-              Use a different email / phone or resend code
+              Use a different phone number or resend code
             </button>
           </form>
         )}

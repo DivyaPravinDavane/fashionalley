@@ -32,10 +32,12 @@ export async function POST(req: Request) {
         customerId: sessionUser.customerId,
       },
       items: body.items || [],
-      paymentMethod: "Cash On Delivery",
+      paymentMethod: "Cash On Delivery (Not Paid)",
       paymentCode: "cod",
       orderStatusId: 2, // Processing
       cartSessionId,
+      existingOrderId: Number(body.opencartOrderId || 0) || undefined,
+      sessionToken: body.sessionToken ? String(body.sessionToken).trim() : undefined,
     });
 
     return NextResponse.json({ ok: true, orderId: order.orderId, total: order.total });

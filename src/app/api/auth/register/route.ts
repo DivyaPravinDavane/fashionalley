@@ -20,21 +20,38 @@ export async function POST(req: Request) {
     const telephone = String(body.telephone || "").trim();
     const password = String(body.password || "");
 
-    if (!firstname || !email || password.length < 6) {
+    const phoneDigits = telephone.replace(/\D/g, "");
+    const phoneLast10 = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : phoneDigits;
+
+    if (!firstname || !email || phoneLast10.length < 10 || password.length < 6) {
       return NextResponse.json(
-        { error: "Please provide name, valid email, and password (6+ chars)." },
+        { error: "Please provide name, email, valid 10-digit phone number, and password (6+ chars)." },
         { status: 400 }
       );
     }
 
     const pool = getPool();
-    const [[existing]] = await pool.query<RowDataPacket[]>(
+    const [[existingEmail]] = await pool.query<RowDataPacket[]>(
       `SELECT customer_id FROM oc_customer WHERE LOWER(email) = LOWER(?) LIMIT 1`,
       [email]
     );
-    if (existing) {
+    if (existingEmail) {
       return NextResponse.json(
         { error: "An account with this email already exists." },
+        { status: 409 }
+      );
+    }
+
+    const [[existingPhone]] = await pool.query<RowDataPacket[]>(
+      `SELECT customer_id FROM oc_customer
+       WHERE status = 1
+         AND RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(telephone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', ''), 10) = ?
+       LIMIT 1`,
+      [phoneLast10]
+    );
+    if (existingPhone) {
+      return NextResponse.json(
+        { error: "An account with this phone number already exists. Please sign in instead." },
         { status: 409 }
       );
     }

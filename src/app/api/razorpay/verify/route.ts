@@ -23,6 +23,7 @@ export async function POST(req: Request) {
       razorpay_payment_id,
       razorpay_signature,
       opencartOrderId,
+      sessionToken,
       customer,
       items,
     } = body;
@@ -115,6 +116,7 @@ export async function POST(req: Request) {
       paymentMethod: methodLabel,
       orderStatusId,
       opencartOrderId: Number(opencartOrderId || 0) || undefined,
+      sessionToken: sessionToken ? String(sessionToken).trim() : undefined,
       cartSessionId,
       fallbackCustomer: customer
         ? {

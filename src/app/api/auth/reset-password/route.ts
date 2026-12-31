@@ -5,7 +5,7 @@ import { getPool } from "@/lib/db";
 import { generateSalt, hashOpenCartPassword } from "@/lib/auth";
 import {
   ensurePasswordResetTable,
-  findCustomerByIdentifier,
+  findCustomerByPhone,
 } from "@/lib/passwordReset";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +13,13 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const identifier = String(body.identifier || "").trim();
+    const phone = String(body.phone || body.identifier || "").trim();
     const code = String(body.code || "").replace(/\s+/g, "");
     const newPassword = String(body.newPassword || "");
 
-    if (!identifier || !/^\d{6}$/.test(code)) {
+    if (!phone || !/^\d{6}$/.test(code)) {
       return NextResponse.json(
-        { error: "Please enter your email/phone and the 6-digit verification code." },
+        { error: "Please enter your phone number and the 6-digit verification code." },
         { status: 400 }
       );
     }
@@ -31,10 +31,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const customer = await findCustomerByIdentifier(identifier);
+    const customer = await findCustomerByPhone(phone);
     if (!customer) {
       return NextResponse.json(
-        { error: "Invalid verification code or account." },
+        { error: "Invalid verification code or phone number." },
         { status: 400 }
       );
     }
@@ -71,7 +71,7 @@ export async function POST(req: Request) {
         [resetRow.id]
       );
       return NextResponse.json(
-        { error: "Incorrect verification code. Please check your email and try again." },
+        { error: "Incorrect verification code. Please check your phone and try again." },
         { status: 400 }
       );
     }
@@ -80,7 +80,7 @@ export async function POST(req: Request) {
     const hashedPassword = hashOpenCartPassword(newPassword, salt);
 
     await pool.query(
-      `UPDATE oc_customer SET password = ?, salt = ? WHERE customer_id = ?`,
+      `UPDATE oc_customer SET password = ?, salt = ?, otp = '' WHERE customer_id = ?`,
       [hashedPassword, salt, customer.customer_id]
     );
     await pool.query(
@@ -90,7 +90,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       ok: true,
-      message: "Password updated successfully! You can now sign in with your new password.",
+      message: "Password updated successfully! You can now sign in with your phone number and new password.",
     });
   } catch (err) {
     console.error("POST /api/auth/reset-password error:", err);

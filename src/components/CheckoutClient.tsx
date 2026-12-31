@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
@@ -90,9 +90,113 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
     method: string;
   } | null>(null);
 
+  const sessionTokenRef = useRef<string>("");
+  const draftOrderIdRef = useRef<number>(0);
+  const completedRef = useRef<boolean>(false);
+  const visitRecordedRef = useRef<boolean>(false);
+
   useEffect(() => {
     void refreshCart();
   }, [refreshCart]);
+
+  // Record checkout visit in OpenCart (oc_order) & fa_checkout_sessions as NOT_PAID as soon as user visits /checkout
+  useEffect(() => {
+    if (!user || cart.length === 0 || completedRef.current || visitRecordedRef.current) {
+      return;
+    }
+    visitRecordedRef.current = true;
+
+    let savedToken = "";
+    let savedOrderId = 0;
+    try {
+      const stored = window.sessionStorage.getItem("fa_checkout_session_v1");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.customerId === user.customerId) {
+          savedToken = String(parsed.sessionToken || "");
+          savedOrderId = Number(parsed.opencartOrderId || 0);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    sessionTokenRef.current = savedToken;
+    draftOrderIdRef.current = savedOrderId;
+
+    const itemsPayload = cart.map((c) => ({
+      productId: c.product.productId,
+      quantity: c.quantity,
+    }));
+
+    fetch("/api/checkout/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "visit",
+        sessionToken: savedToken || undefined,
+        opencartOrderId: savedOrderId || undefined,
+        customer: {
+          firstname: firstname || user.firstname,
+          lastname: lastname || user.lastname || ".",
+          email: email || user.email,
+          telephone: telephone || user.telephone,
+          address1,
+          address2,
+          city,
+          postcode,
+          zoneId: Number(zoneId),
+          zoneName: zones.find((z) => z.zoneId === Number(zoneId))?.name || "Delhi",
+          company: company.trim(),
+          gstNumber: gstNumber.trim(),
+          couponCode: appliedCoupon?.code || "",
+        },
+        items: itemsPayload,
+      }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && d.sessionToken) {
+          sessionTokenRef.current = String(d.sessionToken);
+          draftOrderIdRef.current = Number(d.opencartOrderId || 0);
+          try {
+            window.sessionStorage.setItem(
+              "fa_checkout_session_v1",
+              JSON.stringify({
+                customerId: user.customerId,
+                sessionToken: sessionTokenRef.current,
+                opencartOrderId: draftOrderIdRef.current,
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+      })
+      .catch(() => {});
+  }, [user, cart, appliedCoupon, firstname, lastname, email, telephone, address1, address2, city, postcode, zoneId, company, gstNumber, zones]);
+
+  // If user closes tab or navigates away without paying, mark session abandoned (NOT_PAID / Un-Paid)
+  useEffect(() => {
+    const notifyAbandoned = () => {
+      if (completedRef.current) return;
+      if (!sessionTokenRef.current && !draftOrderIdRef.current) return;
+      const payload = JSON.stringify({
+        action: "abandoned",
+        sessionToken: sessionTokenRef.current,
+        opencartOrderId: draftOrderIdRef.current,
+      });
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        navigator.sendBeacon("/api/checkout/session", payload);
+      }
+    };
+
+    window.addEventListener("pagehide", notifyAbandoned);
+    return () => {
+      window.removeEventListener("pagehide", notifyAbandoned);
+      notifyAbandoned();
+    };
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -188,7 +292,12 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         const res = await fetch("/api/orders/cod", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ customer: customerPayload, items: itemsPayload }),
+          body: JSON.stringify({
+            customer: customerPayload,
+            items: itemsPayload,
+            opencartOrderId: draftOrderIdRef.current || 0,
+            sessionToken: sessionTokenRef.current || "",
+          }),
         });
         const data = await res.json();
         if (res.status === 401) {
@@ -196,6 +305,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
           return;
         }
         if (!res.ok) throw new Error(data.error || "Order failed");
+        completedRef.current = true;
+        try {
+          window.sessionStorage.removeItem("fa_checkout_session_v1");
+        } catch {}
         clearCart();
         setConfirmedOrder({
           orderId: data.orderId,
@@ -205,7 +318,7 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
         return;
       }
 
-      // 1. Create pending OpenCart order + Razorpay Order server-side
+      // 1. Create or reuse pre-payment Un-Paid OpenCart order + Razorpay Order server-side
       const orderRes = await fetch("/api/razorpay/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -213,6 +326,8 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
           customer: customerPayload,
           items: itemsPayload,
           couponCode: appliedCoupon?.code || "",
+          opencartOrderId: draftOrderIdRef.current || 0,
+          sessionToken: sessionTokenRef.current || "",
         }),
       });
       const orderData = await orderRes.json();
@@ -222,6 +337,10 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
       }
       if (!orderRes.ok) {
         throw new Error(orderData.error || "Could not create Razorpay order.");
+      }
+
+      if (orderData.opencartOrderId) {
+        draftOrderIdRef.current = Number(orderData.opencartOrderId);
       }
 
       const scriptReady = await ensureRazorpayScript();
@@ -275,13 +394,18 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 ...response,
-                opencartOrderId: orderData.opencartOrderId || 0,
+                opencartOrderId: orderData.opencartOrderId || draftOrderIdRef.current || 0,
+                sessionToken: sessionTokenRef.current || "",
                 customer: customerPayload,
                 items: itemsPayload,
               }),
             });
             const verData = await verRes.json();
             if (!verRes.ok) throw new Error(verData.error || "Payment verification failed");
+            completedRef.current = true;
+            try {
+              window.sessionStorage.removeItem("fa_checkout_session_v1");
+            } catch {}
             clearCart();
             setConfirmedOrder({
               orderId: verData.orderId,
@@ -301,16 +425,40 @@ export function CheckoutClient({ zones }: { zones: IndiaZone[] }) {
           confirm_close: true,
           ondismiss: () => {
             setSubmitting(false);
+            if (!completedRef.current) {
+              fetch("/api/checkout/session", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  action: "missed_payment",
+                  sessionToken: sessionTokenRef.current || "",
+                  opencartOrderId: orderData.opencartOrderId || draftOrderIdRef.current || 0,
+                  razorpayOrderId: orderData.razorpayOrderId || "",
+                  reason: "Customer closed Razorpay checkout popup without paying",
+                }),
+              }).catch(() => {});
+            }
           },
         },
       });
 
       rzp.on("payment.failed", (resp) => {
-        setErrorMsg(
+        const failReason =
           resp?.error?.description ||
-            "Payment was not completed. Please try Google Pay, UPI, or Card again."
-        );
+          "Payment was not completed. Please try Google Pay, UPI, or Card again.";
+        setErrorMsg(failReason);
         setSubmitting(false);
+        fetch("/api/checkout/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "payment_failed",
+            sessionToken: sessionTokenRef.current || "",
+            opencartOrderId: orderData.opencartOrderId || draftOrderIdRef.current || 0,
+            razorpayOrderId: orderData.razorpayOrderId || "",
+            reason: failReason,
+          }),
+        }).catch(() => {});
       });
 
       rzp.open();
